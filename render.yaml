@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: sleeper-class
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: MAX_MESSAGES_PER_DAY
+        value: "1500"
