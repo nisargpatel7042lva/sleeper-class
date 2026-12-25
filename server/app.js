@@ -15,7 +15,7 @@ const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const MAX_ROOMS = 200;
 const MAX_AUDIO = 2_000_000;
 
-export function createApp({ sarvam, timing, maxPerDay = 1500, log = () => {} }) {
+export function createApp({ sarvam, timing, maxPerDay = 400, log = () => {} }) {
   const rooms = new Map();
   let day = '';
   let used = 0;
