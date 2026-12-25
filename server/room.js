@@ -52,6 +52,12 @@ export class Room {
 
   // ---- passengers ----
 
+  // Each figure looks different: the first free look of the four for that voice.
+  freeLook(voice) {
+    const taken = this.players.filter((p) => p.voice === voice).map((p) => p.look);
+    return [0, 1, 2, 3].find((n) => !taken.includes(n)) ?? 0;
+  }
+
   add({ name, lang, voice }, send) {
     if (this.phase !== 'lobby') return { error: 'This ride has already left. Ask your friends to start a new one.' };
     if (this.players.length >= MAX_PLAYERS) return { error: 'This compartment is full.' };
@@ -59,6 +65,7 @@ export class Room {
       id: randomBytes(4).toString('hex'),
       token: randomBytes(16).toString('hex'),
       name, lang, voice, send,
+      look: this.freeLook(voice),
       online: true,
       score: 0,
     };
@@ -130,7 +137,7 @@ export class Room {
       voted: this.votes?.get(me.id) ?? null,
       ready: this.ready?.has(me.id) ?? false,
       players: this.players.map((p) => ({
-        id: p.id, name: p.name, lang: p.lang, langName: LANGUAGES[p.lang].name,
+        id: p.id, name: p.name, lang: p.lang, langName: LANGUAGES[p.lang].name, voice: p.voice, look: p.look,
         online: p.online, score: p.score,
         done: this.phase === 'questions' ? this.ready.has(p.id) : this.phase === 'vote' ? this.votes.has(p.id) : false,
         ...(revealed ? { liar: p.id === this.liarId, votedFor: this.votes.get(p.id) ?? null } : {}),

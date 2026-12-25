@@ -8,11 +8,18 @@
   <meta name="description" content="Share a train compartment with people from all over India. Everyone speaks their own language.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚆</text></svg>">
   <link rel="stylesheet" href="/style.css">
+  <link rel="modulepreload" href="/scene/index.js">
+  <link rel="modulepreload" href="/vendor/three.module.js">
+  <link rel="modulepreload" href="/vendor/three.core.js">
 </head>
 <body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+
   <main id="join" class="join">
-    <h1>Sleeper Class</h1>
-    <p class="lead">Share a compartment. Speak your own language. Catch the liar.</p>
+    <div class="join-head">
+      <h1>Sleeper Class</h1>
+      <p class="lead">Share a compartment. Speak your own language. Catch the liar.</p>
+    </div>
     <form id="joinForm" class="ticket">
       <label>Your name
         <input id="name" maxlength="20" autocomplete="given-name" required>
@@ -33,7 +40,7 @@
         </select>
       </label>
       <fieldset>
-        <legend>The voice others hear</legend>
+        <legend>Your passenger and the voice others hear</legend>
         <label class="radio"><input type="radio" name="voice" value="female" checked> Female</label>
         <label class="radio"><input type="radio" name="voice" value="male"> Male</label>
       </fieldset>
@@ -47,30 +54,44 @@
   </main>
 
   <main id="ride" class="ride" hidden>
-    <header>
-      <div><span class="small">Ride</span> <strong id="rideCode"></strong></div>
-      <button id="share" type="button">Invite</button>
-      <button id="leave" type="button">Leave</button>
-    </header>
+    <div id="overlay" class="overlay" aria-hidden="true"></div>
     <section id="berths" class="berths" aria-label="Passengers"></section>
-    <section id="stage" class="stage">
-      <div class="stage-top"><h2 id="phaseTitle"></h2><span id="clock" role="timer"></span></div>
-      <p id="phaseText"></p>
-      <div id="card" class="card" hidden></div>
-      <div id="actions" class="actions"></div>
-    </section>
-    <section id="log" class="log" aria-live="polite" aria-label="Conversation"></section>
-    <footer>
+
+    <div id="top" class="top">
+      <header>
+        <div class="code"><span>Ride</span> <strong id="rideCode"></strong></div>
+        <button id="share" type="button">Invite</button>
+        <button id="mute" type="button" aria-pressed="false">Mute train</button>
+        <button id="leave" type="button">Leave</button>
+      </header>
+      <section id="stage" class="stage">
+        <div class="stage-top"><h2 id="phaseTitle"></h2><span id="clock" role="timer"></span></div>
+        <p id="phaseText"></p>
+        <div id="card" class="card" hidden></div>
+        <div id="actions" class="actions"></div>
+      </section>
+    </div>
+
+    <aside id="chat" class="chat" aria-label="Conversation">
+      <div class="chat-top"><h2>Conversation</h2><button id="closeChat" type="button">Close</button></div>
+      <section id="log" class="log" aria-live="polite"></section>
+    </aside>
+
+    <footer id="bottom">
       <p id="status" class="status" role="status"></p>
       <div class="reactions" aria-label="React">
         <button type="button" data-react="😂" aria-label="Laugh">😂</button>
         <button type="button" data-react="👏" aria-label="Clap">👏</button>
         <button type="button" data-react="🤨" aria-label="Doubt it">🤨</button>
-        <button type="button" data-react="☕" aria-label="Pass the chai">☕</button>
+        <button type="button" data-react="☕" aria-label="Drink chai">☕</button>
       </div>
       <button id="talk" class="talk" type="button">Hold to talk</button>
-      <form id="typeForm" class="type">
-        <input id="typed" maxlength="500" aria-label="Type a message" placeholder="Or type here">
+      <div class="tools">
+        <button id="openType" type="button" aria-expanded="false" aria-controls="typeForm">Type</button>
+        <button id="openChat" type="button" aria-expanded="false" aria-controls="chat">Read chat</button>
+      </div>
+      <form id="typeForm" class="type" hidden>
+        <input id="typed" maxlength="500" aria-label="Type a message" placeholder="Type in your language">
         <button>Send</button>
       </form>
     </footer>

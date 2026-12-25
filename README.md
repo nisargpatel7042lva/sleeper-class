@@ -4,9 +4,13 @@
 
 You talk in Gujarati. Your co-passengers hear you in Tamil and Bengali. Their replies reach you in Gujarati. The TTE (ticket examiner) keeps the compartment talking with a game: **Jhootha kaun?** Everyone tells a story from home, but one passenger has secretly been told to lie. Question each other, then vote.
 
+![Four passengers and the ticket examiner in a sleeper compartment at dusk](docs/compartment.jpg)
+
+The compartment is a live 3D scene. Passengers look at whoever is talking, wave their hands, and move their mouths to the real Sarvam voice. Outside, the platform gives way to fields, sunset and night as the round goes on. Tap a passenger to accuse them.
+
 Built for the Sarvam Year-End Hackathon, Open Initiative track.
 
-> **Status: day 1.** The game plays from start to finish with real voices, tested with simulated passengers in Hindi, Tamil, Bengali and Gujarati. In those tests a spoken line reached the others in 1.1 to 2.1 seconds. Next: three people on three phones, then the train itself.
+> **Status: day 1.** The game plays from start to finish with real voices, tested with simulated passengers in Hindi, Tamil, Bengali and Gujarati. In those tests a spoken line reached the others in 1.1 to 2.1 seconds. The 3D train is in. Next: three real people on three phones.
 
 ## Run it
 
@@ -59,4 +63,6 @@ The safety check and the translations run at the same time, but nothing is deliv
 - `server/room.js`: the rules of a ride, and how one message reaches everyone
 - `server/sarvam.js`: the Sarvam client, and the mock used in tests
 - `server/script.js`: the TTE's lines and the story topics
-- `public/`: the web page, with no build step
+- `public/app.js`: the web page: voice, speech bubbles and buttons
+- `public/scene/`: the 3D train, scenery and passengers, all built from code with [three.js](https://threejs.org) (no model files, no build step). Without WebGL the page falls back to a plain chat.
+- `public/sound.js`: the train sounds, made in the browser

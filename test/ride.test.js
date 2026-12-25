@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
+import { Room } from '../server/room.js';
 import { createMockSarvam, createSarvam } from '../server/sarvam.js';
 
 async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay } = {}) {
@@ -245,4 +246,36 @@ test('each risk has its own limit, and a missing answer blocks the message', asy
   assert.equal(await ask({ vulgar: 0.95 }), 'vulgar');
   assert.equal(await ask({ contact: 0.8 }), 'contact');
   assert.equal(await ask({ threat: undefined }), 'threat');
+});
+
+test('passengers with the same voice get different figures, and a freed one is used again', () => {
+  const room = new Room('LOOKS', { sarvam: createMockSarvam() });
+  const add = (name, voice) => room.add({ name, lang: 'hi-IN', voice }, () => {}).player;
+  const [a, b, c] = [add('A', 'male'), add('B', 'male'), add('C', 'female')];
+  assert.deepEqual([a.look, b.look, c.look], [0, 1, 0]);
+  room.leave(a);
+  assert.equal(add('D', 'male').look, 0);
+  assert.equal(room.view(b).players.find((p) => p.id === b.id).look, 1);
+  room.close();
+});
+
+test('the page and every script it needs are served, and nothing else', async (t) => {
+  const { http } = createApp({ sarvam: createMockSarvam() });
+  await new Promise((done) => http.listen(0, done));
+  t.after(() => http.close());
+  const base = `http://localhost:${http.address().port}`;
+  const seen = new Set();
+  const visit = async (path) => {
+    if (seen.has(path)) return;
+    seen.add(path);
+    const res = await fetch(base + path);
+    assert.equal(res.status, 200, path);
+    const body = await res.text();
+    for (const [, next] of body.slice(0, 60_000).matchAll(/(?:from|import\(|src=|href=)\s*['"]((?:\/|\.\.?\/)[^'"]+\.(?:js|css))['"]/g)) await visit(new URL(next, base + path).pathname);
+  };
+  await visit('/');
+  assert.ok(seen.has('/scene/people.js') && seen.has('/vendor/three.core.js') && seen.has('/sound.js'), [...seen].join(' '));
+  const tag = (await fetch(`${base}/app.js`)).headers.get('etag');
+  assert.equal((await fetch(`${base}/app.js`, { headers: { 'If-None-Match': tag } })).status, 304);
+  for (const path of ['/.env', '/server/app.js', '/vendor/three.cjs', '/scene/..%2f..%2f.env']) assert.equal((await fetch(base + path)).status, 404, path);
 });

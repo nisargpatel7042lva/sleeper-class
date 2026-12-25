@@ -1,16 +1,35 @@
 import { createServer } from 'node:http';
 import { randomInt } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { LANGUAGES } from './languages.js';
 import { Room } from './room.js';
 
 const PUBLIC = new URL('../public/', import.meta.url);
+const THREE = new URL('../node_modules/three/build/', import.meta.url);
+const JS = 'text/javascript; charset=utf-8';
+// Only these files are ever served.
 const FILES = {
-  '/': ['index.html', 'text/html; charset=utf-8'],
-  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
-  '/style.css': ['style.css', 'text/css; charset=utf-8'],
+  '/': [new URL('index.html', PUBLIC), 'text/html; charset=utf-8'],
+  '/style.css': [new URL('style.css', PUBLIC), 'text/css; charset=utf-8'],
+  ...Object.fromEntries(['app.js', 'sound.js', 'scene/index.js', 'scene/kit.js', 'scene/people.js', 'scene/coach.js', 'scene/world.js'].map((f) => [`/${f}`, [new URL(f, PUBLIC), JS]])),
+  ...Object.fromEntries(['three.module.js', 'three.core.js'].map((f) => [`/vendor/${f}`, [new URL(f, THREE), JS]])),
 };
+const zip = promisify(gzip);
+const ready = new Map();
+// Compresses each file once, and again only if it changes on disk.
+async function load(url) {
+  const { mtimeMs } = await stat(url);
+  const kept = ready.get(url.href);
+  if (kept?.mtimeMs === mtimeMs) return kept;
+  const body = await readFile(url);
+  const file = { mtimeMs, body, zipped: await zip(body), tag: `"${createHash('sha256').update(body).digest('base64url').slice(0, 20)}"` };
+  ready.set(url.href, file);
+  return file;
+}
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const MAX_ROOMS = 200;
 const MAX_AUDIO = 2_000_000;
@@ -31,12 +50,17 @@ export function createApp({ sarvam, timing, maxPerDay = 400, log = () => {} }) {
     const file = FILES[path];
     if (req.method !== 'GET' || !file) { res.statusCode = 404; return res.end('Not found'); }
     try {
-      const body = await readFile(new URL(file[0], PUBLIC));
+      const { body, zipped, tag } = await load(file[0]);
       res.setHeader('Content-Type', file[1]);
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; frame-ancestors 'none'");
-      res.end(body);
+      res.setHeader('ETag', tag);
+      res.setHeader('Vary', 'Accept-Encoding');
+      if (req.headers['if-none-match'] === tag) { res.statusCode = 304; return res.end(); }
+      if (!/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) return res.end(body);
+      res.setHeader('Content-Encoding', 'gzip');
+      res.end(zipped);
     } catch (err) {
       log('static file failed', err.message);
       res.statusCode = 500;
