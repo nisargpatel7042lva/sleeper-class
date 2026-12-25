@@ -1,0 +1,16 @@
+{
+  "name": "sleeper-class",
+  "version": "0.1.0",
+  "description": "A virtual Indian train where strangers share a compartment and everyone speaks their own language.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.9" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "dev": "node --watch --env-file-if-exists=.env server/index.js",
+    "mock": "node server/index.js --mock",
+    "check": "node --env-file-if-exists=.env server/check.js",
+    "test": "node --test"
+  },
+  "dependencies": { "ws": "^8.23.4" }
+}
