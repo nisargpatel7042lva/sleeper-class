@@ -192,9 +192,10 @@ test('a full compartment and a wrong code are refused, and the daily limit holds
 
 test('the Sarvam client sends the documented requests and retries only when it helps', async () => {
   const calls = [];
+  const said = (content) => ({ choices: [{ message: { content }, finish_reason: 'stop' }] });
   const replies = [
     [503, { error: 'busy' }], [200, { transcript: ' નમસ્તે ' }],
-    [200, { translated_text: 'வணக்கம்' }], [200, { audios: ['QUJD'] }], [403, { error: 'bad key' }],
+    [200, said('வணக்கம்')], [200, { audios: ['QUJD'] }], [403, { error: 'bad key' }],
   ];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
@@ -208,8 +209,40 @@ test('the Sarvam client sends the documented requests and retries only when it h
   assert.equal(calls[1].init.body.get('file').type, 'audio/webm');
   assert.equal(calls[1].init.headers['api-subscription-key'], 'test-key');
   assert.equal(await s.translate('x', 'gu-IN', 'ta-IN', 'female'), 'வணக்கம்');
-  assert.equal(JSON.parse(calls[2].init.body).speaker_gender, 'Female');
+  assert.match(calls[2].url, /chat\/completions$/);
+  assert.match(JSON.parse(calls[2].init.body).messages[0].content, /Gujarati speaker.*Tamil.*woman/s);
   assert.equal(await s.speak('x', 'ta-IN', 'vijay_ta_narration'), 'QUJD');
   await assert.rejects(s.unsafe('x'), (e) => e.status === 403);
   assert.equal(calls.length, 5);
+});
+
+test('the translation API takes over when the interpreter fails or answers in the wrong language', async () => {
+  const translated = [200, { translated_text: 'வணக்கம்' }];
+  const chat = (content, finish_reason = 'stop') => [200, { choices: [{ message: { content }, finish_reason }] }];
+  const cases = [
+    [503, { error: 'busy' }], chat(''), chat('Sorry, I cannot help with that.'), chat('வணக்கம்', 'length'), chat('வணக்கம் '.repeat(60)),
+  ];
+  for (const first of cases) {
+    const replies = [first, translated];
+    const urls = [];
+    const s = createSarvam('k', { fetchImpl: async (url, init) => {
+      urls.push(url);
+      const [status, body] = replies.shift();
+      if (url.endsWith('/translate')) assert.equal(JSON.parse(init.body).speaker_gender, 'Female');
+      return new Response(JSON.stringify(body), { status });
+    } });
+    assert.equal(await s.translate('hello', 'en-IN', 'ta-IN', 'female'), 'வணக்கம்');
+    assert.deepEqual(urls.map((u) => u.split('/').pop()), ['completions', 'translate']);
+  }
+});
+
+test('each risk has its own limit, and a missing answer blocks the message', async () => {
+  const ask = (scores) => createSarvam('k', { fetchImpl: async () => new Response(JSON.stringify({
+    answers: Object.fromEntries(Object.entries({ contact: 0, sexual: 0, threat: 0, vulgar: 0, hate: 0, ...scores }).map(([k, noul]) => [k, { noul }])),
+  })) }).unsafe('x');
+  assert.equal(await ask({}), null);
+  assert.equal(await ask({ vulgar: 0.8 }), null);
+  assert.equal(await ask({ vulgar: 0.95 }), 'vulgar');
+  assert.equal(await ask({ contact: 0.8 }), 'contact');
+  assert.equal(await ask({ threat: undefined }), 'threat');
 });

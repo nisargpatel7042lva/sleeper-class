@@ -4,7 +4,13 @@ import { LINES, NUDGES, NUDGE_PROMPT, TOPICS } from './script.js';
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 4;
-const UNSAFE_LIMIT = 0.7;
+const BLOCKED = {
+  contact: 'Please do not share or ask for contact details or money here. That message was not sent.',
+  sexual: 'That message was not sent. Please keep it friendly.',
+  threat: 'That message was not sent, because it sounds like a threat.',
+  vulgar: 'That message was not sent. Please leave the gaali on the platform.',
+  hate: 'That message was not sent, because it may hurt a whole group of people.',
+};
 // Eight or more digits in a row, allowing separators, in any Indian script.
 const PHONE_LIKE = /(?:\p{Nd}[\s\-.,]*){8,}/u;
 
@@ -208,7 +214,7 @@ export class Room {
     try {
       const heard = audio ? await timed('hear', this.sarvam.transcribe(audio, mime, player.lang)) : text;
       if (!heard) return { error: 'I could not hear any words. Hold the button and speak a little longer.' };
-      if (PHONE_LIKE.test(heard)) return { error: 'Please do not share phone numbers here. That message was not sent.' };
+      if (PHONE_LIKE.test(heard)) return { error: BLOCKED.contact };
 
       const id = ++this.lineId;
       const langs = [...new Set(this.players.filter((p) => p !== player && p.online).map((p) => p.lang))];
@@ -216,8 +222,10 @@ export class Room {
       const jobs = langs.map((lang) => timed('translate', this.sarvam.translate(heard, player.lang, lang, player.voice)));
       // Nothing reaches the others until the safety check has passed.
       const settled = Promise.allSettled(jobs);
-      if ((await check) > UNSAFE_LIMIT) return { error: 'That message was not sent, because it may upset or expose someone.' };
+      const risk = await check;
+      if (risk) return { error: BLOCKED[risk] };
       const results = await settled;
+      if (results.some((r) => PHONE_LIKE.test(r.value ?? ''))) return { error: BLOCKED.contact };
       if (this.closed) return { error: 'This ride has ended.' };
       if (this.phase !== phase || this.turn !== turn) return { error: 'The round moved on before that message arrived.' };
 

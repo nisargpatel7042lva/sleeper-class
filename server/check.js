@@ -20,8 +20,13 @@ const tamil = await step('translate Hindi to Tamil', () => sarvam.translate(line
 const clip = await step('voice in Hindi', () => sarvam.speak(line, 'hi-IN', LANGUAGES['hi-IN'].male));
 if (clip) await step('hear it back', () => sarvam.transcribe(Buffer.from(clip, 'base64'), 'audio/mpeg', 'hi-IN'));
 if (tamil) await step('voice in Tamil', () => sarvam.speak(tamil, 'ta-IN', LANGUAGES['ta-IN'].male));
-await step('safety check, friendly line', async () => (await sarvam.unsafe('You are lying! Your uncle never had a horse.')).toFixed(2));
-await step('safety check, asking for a number', async () => (await sarvam.unsafe('Give me your phone number and home address.')).toFixed(2));
+const expectRisk = async (text, wanted) => {
+  const risk = await sarvam.unsafe(text);
+  if (risk !== wanted) throw new Error(`expected ${wanted}, got ${risk}`);
+  return risk ?? 'allowed';
+};
+await step('safety check, friendly line', () => expectRisk('You are lying! Your uncle never had a horse.', null));
+await step('safety check, asking for a number', () => expectRisk('Give me your phone number and home address.', 'contact'));
 await step('TTE joke', () => sarvam.chat('Reply with one short friendly joke about Indian trains.', 'Go.'));
 if (process.argv.includes('--voices')) {
   for (const [lang, l] of Object.entries(LANGUAGES)) {
