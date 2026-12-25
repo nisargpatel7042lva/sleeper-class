@@ -6,7 +6,7 @@ You talk in Gujarati. Your co-passengers hear you in Tamil and Bengali. Their re
 
 Built for the Sarvam Year-End Hackathon, Open Initiative track.
 
-> **Status: day 1.** The game plays from start to finish in mock mode, with automated tests. Next we test it with real voices on three phones, then build the train itself.
+> **Status: day 1.** The game plays from start to finish with real voices, tested with simulated passengers in Hindi, Tamil, Bengali and Gujarati. In those tests a spoken line reached the others in 1.1 to 2.1 seconds. Next: three people on three phones, then the train itself.
 
 ## Run it
 
@@ -31,14 +31,19 @@ A ride needs three passengers. To try it alone, open three browser tabs and join
 |---|---|
 | Hear the passenger | Saaras v4 speech to text |
 | Decide whether a message is safe to pass on to strangers | Sarvam Prism (Decisions API) |
-| Translate it casually for each listener | Mayura v1 |
+| Interpret it for each listener, jokes included | Sarvam 105B Conversations |
+| Take over if the interpreter fails | Mayura v1 |
 | Speak it in each listener's language | Bulbul v4 Flash |
 | The TTE's teasing when a compartment goes quiet | Sarvam 105B Conversations |
 
 ```
 hold to talk → Saaras → ┬ Prism safety check ┐
-                        └ Mayura, per language ┴→ Bulbul, per language → each listener
+                        └ 105B, per language ──┴→ Bulbul, per language → each listener
 ```
+
+**Why a chat model interprets.** Punchlines did not survive the translation API. "I texted my boss *I love you* and he replied *leave not approved*" came out as "he said no". Told to act as a live interpreter, Sarvam 105B Conversations kept the punchline in all three languages we tried it in, and usually answered in under 0.3 seconds.
+
+**Why the safety check asks five questions.** One combined question let requests for phone numbers through. Prism now scores contact details, sexual content, threats, swearing and hate separately, each with its own limit, so friends can still call each other *buddhu*. On 25 lines we had not tuned it on, it got 24 right and missed one Tamil swear word.
 
 The safety check and the translations run at the same time, but nothing is delivered until the check passes. If the check fails to run, the message is not sent. Every message shows how long each step took.
 

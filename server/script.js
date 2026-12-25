@@ -30,7 +30,7 @@ export const LINES = {
     'One of those stories was false. Question each other before the next station.',
   ]),
   vote: () => 'Enough talking. Point your finger. Who is the liar?',
-  caught: (name) => `Caught! ${name} was lying. That is a fine, plus one chai for everybody.`,
+  caught: (name) => `Caught! ${name} was lying. Your punishment: buy chai for the whole compartment.`,
   escaped: (name) => `You have all been fooled! ${name} was lying, and nobody caught it. I am ashamed of this compartment.`,
   split: (name) => `The liar was ${name}. Some of you have sharp ears. The rest of you should not travel alone.`,
 };
