@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { WebSocket } from 'ws';
+import { createApp } from '../server/app.js';
+import { createMockSarvam, createSarvam } from '../server/sarvam.js';
+
+async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay } = {}) {
+  const app = createApp({ sarvam, timing, maxPerDay });
+  app.http.listen(0);
+  await once(app.http, 'listening');
+  t.after(() => { for (const c of app.wss.clients) c.terminate(); app.http.close(); });
+  const url = `ws://127.0.0.1:${app.http.address().port}/ws`;
+
+  async function passenger(first) {
+    const ws = new WebSocket(url);
+    const p = { ws, got: [], send: (m) => ws.send(Buffer.isBuffer(m) ? m : JSON.stringify(m)) };
+    const waiting = new Set();
+    ws.on('message', (d) => {
+      const m = JSON.parse(d);
+      p.got.push(m);
+      if (m.type === 'state') p.state = m;
+      if (m.type === 'joined') Object.assign(p, { id: m.you, token: m.token, code: m.code });
+      for (const w of waiting) w();
+    });
+    p.until = (what, check) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { waiting.delete(look); reject(new Error(`Timed out waiting for ${what}`)); }, 3000);
+      const look = () => {
+        const hit = check(p);
+        if (hit) { clearTimeout(timer); waiting.delete(look); resolve(hit); }
+      };
+      waiting.add(look);
+      look();
+    });
+    p.phase = (name) => p.until(`phase ${name}`, () => p.state?.phase === name);
+    p.message = (what, check) => p.until(what, () => p.got.find(check));
+    await once(ws, 'open');
+    p.send(first);
+    return p;
+  }
+  async function full() {
+    const a = await passenger({ type: 'join', name: 'Asha', lang: 'gu-IN', voice: 'female' });
+    await a.until('joined', () => a.code);
+    const b = await passenger({ type: 'join', name: 'Bala', lang: 'ta-IN', voice: 'male', code: a.code });
+    const c = await passenger({ type: 'join', name: 'Chitra', lang: 'bn-IN', voice: 'female', code: a.code });
+    await a.until('three passengers', () => a.state?.players.length === 3);
+    await c.until('joined', () => c.id && c.state);
+    await b.until('joined', () => b.id && b.state);
+    return [a, b, c];
+  }
+  return { ...app, passenger, full };
+}
+
+async function tellStories(all) {
+  for (let i = 0; i < all.length; i++) {
+    await all[0].until(`story ${i + 1}`, () => all[0].state.phase === 'story' && !all.slice(0).some((p) => p.told && p.id === all[0].state.tellerId));
+    const teller = all.find((p) => p.id === all[0].state.tellerId);
+    await teller.until('own turn', () => teller.state.tellerId === teller.id);
+    teller.told = true;
+    teller.send({ type: 'text', text: `story by ${teller.id}` });
+    for (const p of all) await p.message('the story', (m) => m.type === 'line' && m.text?.includes(`story by ${teller.id}`));
+    teller.send({ type: 'doneStory' });
+  }
+}
+
+test('three passengers play a full round', async (t) => {
+  const { full } = await station(t);
+  const all = await full();
+  all[0].send({ type: 'start' });
+  await all[0].phase('story');
+  await Promise.all(all.map((p) => p.until('card', () => p.state.card)));
+  assert.equal(all.filter((p) => p.state.card.lie).length, 1, 'exactly one liar');
+  const liar = all.find((p) => p.state.card.lie);
+  for (const p of all) assert.ok(!JSON.stringify(p.state.players).includes('liar'), 'nobody is told who the liar is');
+
+  await tellStories(all);
+  await Promise.all(all.map((p) => p.phase('questions')));
+  for (const p of all) p.send({ type: 'ready' });
+  await Promise.all(all.map((p) => p.phase('vote')));
+  const [one, two] = all.filter((p) => p !== liar);
+  one.send({ type: 'vote', target: liar.id });
+  two.send({ type: 'vote', target: one.id });
+  liar.send({ type: 'vote', target: one.id });
+  await all[0].phase('reveal');
+  const score = (p) => all[0].state.players.find((x) => x.id === p.id).score;
+  assert.deepEqual([score(one), score(two), score(liar)], [1, 0, 1]);
+  all[1].send({ type: 'start' });
+  await all[0].until('second round', () => all[0].state.round === 2 && all[0].state.phase === 'story');
+});
+
+test('each listener gets their own language', async (t) => {
+  const { full } = await station(t);
+  const [a, b, c] = await full();
+  a.send({ type: 'floor', mime: 'audio/webm;codecs=opus' });
+  await a.message('floor', (m) => m.type === 'floor' && m.ok);
+  b.send({ type: 'floor' });
+  await b.message('floor refused', (m) => m.type === 'floor' && !m.ok);
+  a.send(Buffer.alloc(1234));
+  assert.equal((await b.message('Tamil line', (m) => m.type === 'line' && m.from === a.id)).text, '[ta] (1234 bytes of speech)');
+  assert.equal((await c.message('Bengali line', (m) => m.type === 'line' && m.from === a.id)).text, '[bn] (1234 bytes of speech)');
+  assert.equal((await a.message('own line', (m) => m.type === 'line' && m.own)).text, '(1234 bytes of speech)');
+});
+
+test('unsafe messages and phone numbers never reach the others', async (t) => {
+  const { full } = await station(t);
+  const [a, b] = await full();
+  for (const text of ['blockme please', 'call me on 98765 43210', 'मेरा नंबर ९८७६५४३२१०']) {
+    a.got.length = 0;
+    a.send({ type: 'text', text });
+    await a.message(`refusal of ${text}`, (m) => m.type === 'problem');
+    await a.message('finished', (m) => m.type === 'sent');
+  }
+  a.send({ type: 'text', text: 'namaste' });
+  await b.message('safe line', (m) => m.type === 'line' && m.text.includes('namaste'));
+  assert.equal(b.got.filter((m) => m.type === 'line').length, 1);
+});
+
+test('nothing is delivered when the safety check is down', async (t) => {
+  const sarvam = { ...createMockSarvam(), unsafe: async () => { throw new Error('down'); } };
+  const { full } = await station(t, { sarvam });
+  const [a, b] = await full();
+  a.send({ type: 'text', text: 'hello' });
+  await a.message('problem', (m) => m.type === 'problem');
+  assert.equal(b.got.filter((m) => m.type === 'line').length, 0);
+});
+
+test('a listener still sees the words when their voice or translation fails', async (t) => {
+  const mock = createMockSarvam();
+  const sarvam = { ...mock, translate: async (x, f, to, g) => { if (to === 'ta-IN') throw new Error('no Tamil'); return mock.translate(x, f, to, g); }, speak: async () => { throw new Error('no voice'); } };
+  const { full } = await station(t, { sarvam });
+  const [a, b, c] = await full();
+  a.send({ type: 'text', text: 'hello' });
+  assert.equal((await b.message('line', (m) => m.type === 'line')).untranslated, true);
+  assert.equal((await c.message('line', (m) => m.type === 'line')).text, '[bn] hello');
+});
+
+test('only the storyteller can talk during a story, and nobody can vote for themselves', async (t) => {
+  const { full } = await station(t);
+  const all = await full();
+  all[0].send({ type: 'start' });
+  await Promise.all(all.map((p) => p.phase('story')));
+  const listener = all.find((p) => p.id !== all[0].state.tellerId);
+  listener.send({ type: 'text', text: 'interrupting' });
+  await listener.message('refusal', (m) => m.type === 'problem');
+  await tellStories(all);
+  await Promise.all(all.map((p) => p.phase('questions')));
+  for (const p of all) p.send({ type: 'ready' });
+  await Promise.all(all.map((p) => p.phase('vote')));
+  all[0].send({ type: 'vote', target: all[0].id });
+  all[0].send({ type: 'vote', target: all[1].id });
+  await all[0].until('a valid vote', () => all[0].state.voted);
+  assert.equal(all[0].state.voted, all[1].id);
+});
+
+test('silent passengers cannot stall the ride, and the TTE speaks up', async (t) => {
+  const { full } = await station(t, { timing: { story: 60, questions: 500, vote: 60, quiet: 80 } });
+  const all = await full();
+  all[0].send({ type: 'start' });
+  await all[0].phase('reveal');
+  assert.ok(all[0].got.some((m) => m.type === 'line' && m.from === 'tte' && /goods trains|sleeping uncles|small detail/.test(m.text)));
+});
+
+test('a dropped passenger can come back to the same berth', async (t) => {
+  const { full, passenger } = await station(t);
+  const [a, b] = await full();
+  a.send({ type: 'start' });
+  await a.phase('story');
+  await b.until('card', () => b.state.card);
+  b.ws.close();
+  await a.until('b away', () => a.state.players.find((p) => p.id === b.id).online === false);
+  const back = await passenger({ type: 'resume', code: b.code, token: b.token });
+  await back.until('same berth', () => back.state && back.id === b.id);
+  assert.equal(back.state.card.lie, b.state.card.lie);
+  const wrong = await passenger({ type: 'resume', code: b.code, token: 'guess' });
+  await wrong.message('refusal', (m) => m.type === 'expired');
+});
+
+test('a full compartment and a wrong code are refused, and the daily limit holds', async (t) => {
+  const { full, passenger } = await station(t, { maxPerDay: 1 });
+  const [a] = await full();
+  await passenger({ type: 'join', name: 'D', lang: 'hi-IN', code: a.code.toLowerCase() });
+  await a.until('four', () => a.state.players.length === 4);
+  const fifth = await passenger({ type: 'join', name: 'E', lang: 'hi-IN', code: a.code });
+  assert.match((await fifth.message('full', (m) => m.type === 'problem')).text, /full/);
+  const lost = await passenger({ type: 'join', name: 'F', lang: 'hi-IN', code: 'zzzz1' });
+  assert.match((await lost.message('no ride', (m) => m.type === 'problem')).text, /No ride/);
+  a.send({ type: 'text', text: 'one' });
+  await a.message('sent', (m) => m.type === 'sent');
+  a.send({ type: 'text', text: 'two' });
+  assert.match((await a.message('limit', (m) => m.type === 'problem')).text, /limit/);
+});
+
+test('the Sarvam client sends the documented requests and retries only when it helps', async () => {
+  const calls = [];
+  const replies = [
+    [503, { error: 'busy' }], [200, { transcript: ' નમસ્તે ' }],
+    [200, { translated_text: 'வணக்கம்' }], [200, { audios: ['QUJD'] }], [403, { error: 'bad key' }],
+  ];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    const [status, body] = replies.shift();
+    return new Response(JSON.stringify(body), { status });
+  };
+  const s = createSarvam('test-key', { fetchImpl });
+  assert.equal(await s.transcribe(Buffer.from('x'), 'audio/webm;codecs=opus', 'gu-IN'), 'નમસ્તે');
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].init.body.get('model'), 'saaras:v4');
+  assert.equal(calls[1].init.body.get('file').type, 'audio/webm');
+  assert.equal(calls[1].init.headers['api-subscription-key'], 'test-key');
+  assert.equal(await s.translate('x', 'gu-IN', 'ta-IN', 'female'), 'வணக்கம்');
+  assert.equal(JSON.parse(calls[2].init.body).speaker_gender, 'Female');
+  assert.equal(await s.speak('x', 'ta-IN', 'vijay_ta_narration'), 'QUJD');
+  await assert.rejects(s.unsafe('x'), (e) => e.status === 403);
+  assert.equal(calls.length, 5);
+});
