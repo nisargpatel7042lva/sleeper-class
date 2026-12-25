@@ -91,11 +91,12 @@ const fields = () => {
 
 // Morning at the platform, a golden afternoon of stories, dusk for the questions, night for the vote.
 export const TIMES = {
-  morning: { top: '#6fb1de', low: '#fbe3bd', sun: '#ffe2b0', sunPower: 3.0, sky: '#cfe4f2', earth: '#a58d68', fill: 1.35, lamp: 0.35, night: 0, stars: 0, sunAt: [-3.2, 4.4, -6] },
-  day: { top: '#5aa5dc', low: '#ffe7b6', sun: '#ffdf9e', sunPower: 3.4, sky: '#d6e6ee', earth: '#b0935f', fill: 1.3, lamp: 0.3, night: 0, stars: 0, sunAt: [-2.6, 4.2, -6] },
-  dusk: { top: '#4b4a86', low: '#ff9a55', sun: '#ff9550', sunPower: 3.0, sky: '#c9a7b2', earth: '#8a5a45', fill: 1.25, lamp: 1.0, night: 0, stars: 0.1, sunAt: [-3.4, 2.5, -6] },
-  night: { top: '#0a1230', low: '#27345f', sun: '#8fa8ff', sunPower: 0.7, sky: '#5566a0', earth: '#2a2a3c', fill: 0.8, lamp: 0.7, night: 1, stars: 1, sunAt: [2.6, 4.2, -6] },
-  reveal: { top: '#141b40', low: '#43416f', sun: '#9fb2ff', sunPower: 0.7, sky: '#8f93b8', earth: '#4a3f45', fill: 1.05, lamp: 1.4, night: 0.4, stars: 0.9, sunAt: [2.6, 4.2, -6] },
+  morning: { top: '#6fb1de', low: '#fbe3bd', sun: '#ffe2b0', sunPower: 3.0, sky: '#cfe4f2', earth: '#a58d68', fill: 1.35, lamp: 0.35, night: 0, stars: 0, rain: 0, sunAt: [-3.2, 4.4, -6] },
+  dusk: { top: '#4b4a86', low: '#ff9a55', sun: '#ff9550', sunPower: 3.0, sky: '#c9a7b2', earth: '#8a5a45', fill: 1.25, lamp: 1.0, night: 0, stars: 0.1, rain: 0, sunAt: [-3.4, 2.5, -6] },
+  storm: { top: '#060a1c', low: '#1b2442', sun: '#8fa8ff', sunPower: 0.5, sky: '#6d7cab', earth: '#33303c', fill: 0.92, lamp: 1.15, night: 0.6, stars: 0, rain: 1, sunAt: [2.6, 4.2, -6] },
+  night: { top: '#0a1230', low: '#27345f', sun: '#8fa8ff', sunPower: 0.7, sky: '#5566a0', earth: '#2a2a3c', fill: 0.95, lamp: 1.1, night: 0.8, stars: 1, rain: 0, sunAt: [2.6, 4.2, -6] },
+  // Dawn, when the case is closed.
+  dawn: { top: '#6d86bd', low: '#ffc18a', sun: '#ffc07a', sunPower: 2.8, sky: '#d8c6cf', earth: '#94705a', fill: 1.3, lamp: 0.6, night: 0, stars: 0, rain: 0, sunAt: [-3.2, 3.2, -6] },
 };
 
 export class World {
@@ -103,15 +104,15 @@ export class World {
     this.scene = scene;
     this.root = new THREE.Group();
     scene.add(this.root);
-    this.now = {};
+    this.now = {}; this.flash = { value: 0 }; // lightning
     for (const [k, value] of Object.entries(TIMES.morning)) this.now[k] = typeof value === 'string' ? new THREE.Color(value) : Array.isArray(value) ? v(...value) : value;
     this.goal = TIMES.morning;
 
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 20), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: this.now.top }, low: { value: this.now.low } },
+      uniforms: { top: { value: this.now.top }, low: { value: this.now.low }, flash: this.flash },
       vertexShader: 'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform vec3 top; uniform vec3 low; varying float h; void main(){ gl_FragColor = vec4(mix(low, top, smoothstep(-0.02, 0.42, h)), 1.0);\n#include <colorspace_fragment>\n}',
+      fragmentShader: 'uniform vec3 top; uniform vec3 low; uniform float flash; varying float h; void main(){ gl_FragColor = vec4(mix(low, top, smoothstep(-0.02, 0.42, h)) + vec3(0.42, 0.47, 0.62) * flash, 1.0);\n#include <colorspace_fragment>\n}',
     }));
     this.sky.renderOrder = -10;
     scene.add(this.sky);
@@ -149,6 +150,7 @@ export class World {
 
     this.chunks = Array.from({ length: CHUNKS }, (_, i) => { const c = chunk(i * 11 + 4); c.position.x = (i - 1.5) * CHUNK; this.root.add(c); return c; });
     this.lights = this.buildLights();
+    this.rain = this.buildRain();
     this.buildStation();
     this.speed = 0; this.travelled = 0;
   }
@@ -160,6 +162,18 @@ export class World {
     const points = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)), new THREE.PointsMaterial({ color: '#ffcf7a', size: 4, sizeAttenuation: false, transparent: true, opacity: 0, fog: false }));
     points.frustumCulled = false; this.root.add(points);
     return points;
+  }
+
+  // Streaks of rain just outside the window. Two copies of one block fall past in a loop.
+  buildRain() {
+    const r = seeded(17); const at = [];
+    for (let i = 0; i < 260; i++) {
+      const x = (r() - 0.5) * 7; const y = r() * 5; const z = -2.3 - r() * 5; const long = 0.16 + r() * 0.2;
+      for (const up of [0, 5]) at.push(x, y + up, z, x + long * 0.75, y + up + long, z);
+    }
+    const rain = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)), new THREE.LineBasicMaterial({ color: '#c3d2ee', transparent: true, opacity: 0, fog: false, depthWrite: false }));
+    rain.frustumCulled = false; this.root.add(rain);
+    return rain;
   }
 
   buildStation() {
@@ -194,7 +208,10 @@ export class World {
 
   arrive() { this.station.position.x = 0; this.station.visible = true; this.speed = 0; }
 
-  update(dt, target, still) {
+  // Jumps straight to the right time of day.
+  settle() { this.jump = true; }
+
+  update(dt, target) {
     this.speed = mix(this.speed, target, 1 - Math.exp(-dt * (target > this.speed ? 0.42 : 1.2)));
     if (this.speed < 0.01) this.speed = 0;
     const move = this.speed * dt;
@@ -207,7 +224,7 @@ export class World {
     this.stones.offset.x = (this.travelled / 4.5) % 1;
     if (this.station.visible) { this.station.position.x -= move; if (this.station.position.x < -95) this.station.visible = false; }
 
-    const k = still ? 1 : 1 - Math.exp(-dt * 0.8); const { now, goal } = this;
+    const k = this.jump ? 1 : 1 - Math.exp(-dt * 0.8); this.jump = false; const { now, goal } = this;
     for (const key of Object.keys(goal)) {
       if (now[key].isColor) now[key].lerp(new THREE.Color(goal[key]), k);
       else if (now[key].isVector3) now[key].lerp(v(...goal[key]), k);
@@ -215,6 +232,9 @@ export class World {
     }
     this.scene.fog.color.copy(now.low);
     this.stars.material.opacity = clamp(now.stars * 0.9);
+    this.rain.visible = now.rain > 0.02 && this.speed > 1; this.rain.material.opacity = now.rain * 0.5;
+    this.fall = ((this.fall ?? 0) + dt * 9) % 5; this.rain.position.y = -1 - this.fall;
+    this.flash.value = Math.max(0, this.flash.value - dt * 3.2);
     this.moon.material.opacity = clamp(now.night * 1.2);
     this.disc.material.opacity = clamp(1 - now.stars * 1.6) * 0.9;
     this.disc.material.color.copy(now.sun).lerp(new THREE.Color('#ffffff'), 0.25);

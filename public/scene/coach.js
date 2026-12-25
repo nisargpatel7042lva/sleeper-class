@@ -143,7 +143,28 @@ export function buildCoach() {
   bag.add(limb(v(0, 0, 0), v(-0.05, -0.2, 0), 0.005, 0.005, '#4b2c1c', 6), limb(v(0, 0, 0), v(0.05, -0.2, 0), 0.005, 0.005, '#4b2c1c', 6), ball(0.09, 0.08, 0.045, '#7d4a2b', 0, -0.26, 0), box(0.1, 0.05, 0.012, '#96603a', 0, -0.24, 0.042));
   bake(bag); bag.position.set(-1.1, 1.62, -1.86); coach.add(bag);
 
-  return { coach, fans, lamp, night, bag };
+  // What is left after the murder: a hand hanging from the upper berth, police tape, and what did it.
+  const crime = new THREE.Group(); crime.userData.live = true;
+  const arm = new THREE.Group();
+  arm.add(limb(v(0.8, 1.87, -0.9), v(0.645, 1.83, -0.9), 0.055, 0.05, '#efe6cf', 14), limb(v(0.645, 1.83, -0.9), v(0.628, 1.7, -0.9), 0.05, 0.043, '#efe6cf', 14), limb(v(0.628, 1.72, -0.9), v(0.624, 1.6, -0.89), 0.03, 0.024, '#c08a5c', 12), ball(0.022, 0.038, 0.032, '#c08a5c', 0.624, 1.572, -0.888));
+  for (let i = 0; i < 4; i++) arm.add(limb(v(0.622, 1.552, -0.912 + i * 0.016), v(0.612, 1.494 - (i % 3) * 0.004, -0.914 + i * 0.017), 0.008, 0.006, '#c08a5c', 8));
+  const tape = (length) => { const t = sign(length, 0.085, 1024, 1024 * 0.085 / length, (c, w, h) => { c.fillStyle = '#f7c81e'; c.fillRect(0, 0, w, h); c.fillStyle = '#14120c'; c.font = `800 ${h * 0.62}px system-ui, "Noto Sans Devanagari", sans-serif`; c.textBaseline = 'middle'; for (let x = 12; x < w; x += h * 6.6) c.fillText('CRIME SCENE  ✕  ', x, h * 0.55); }); t.material.side = THREE.DoubleSide; return t; };
+  const long = tape(1.8); long.position.set(0.655, 1.73, -1); long.rotation.y = -Math.PI / 2; long.rotation.z = 0.02;
+  const short = tape(0.62); short.position.set(0.965, 1.73, -0.055); short.rotation.z = -0.03;
+  const weapons = {
+    laddu: [ball(0.045, 0.04, 0.045, '#e8901f', 0.28, 0.045, -0.42), ball(0.017, 0.012, 0.017, '#d97b14', 0.36, 0.012, -0.36), ball(0.012, 0.01, 0.012, '#f0a53a', 0.21, 0.01, -0.35)],
+    syrup: [tubeX(0.032, 0.12, paint('#7a2c1a', 0.15), 0.28, 0.034, -0.42), tubeX(0.014, 0.04, '#efe6cf', 0.355, 0.034, -0.42), ball(0.09, 0.004, 0.06, paint('#8e1f2b', 0.1), 0.4, 0.006, -0.4)],
+    tiffin: [tube(0.07, 0.055, paint('#cfd6da', 0.22, 0.85), 0.26, 0.03, -0.45, 20), tube(0.07, 0.055, paint('#cfd6da', 0.22, 0.85), 0.42, 0.03, -0.3, 20), ball(0.13, 0.005, 0.08, paint('#e2b21c', 0.3), 0.36, 0.006, -0.42)],
+  };
+  const props = Object.fromEntries(Object.entries(weapons).map(([name, parts]) => { const g = new THREE.Group(); g.add(...parts); g.visible = false; crime.add(g); return [name, g]; }));
+  // Numbered markers, one for each clue the TTE has found.
+  const markers = [[0.12, 0.075, -0.55], [-0.26, 0.85, WALL + 0.27], [-0.12, 0.075, -1.2]].map(([x, y, z], i) => {
+    const m = sign(0.12, 0.13, 128, 138, enamel([String(i + 1)], '#f7c81e', '#14120c', 104)); m.material.side = THREE.DoubleSide;
+    m.position.set(x, y, z); m.rotation.x = -0.3; m.visible = false; crime.add(m); return m;
+  });
+  crime.add(arm, long, short); crime.visible = false; coach.add(crime);
+
+  return { coach, fans, lamp, night, bag, crime, props, markers, arm };
 }
 
 // ---- outside ----

@@ -1,7 +1,7 @@
 {
   "name": "sleeper-class",
   "version": "0.1.0",
-  "description": "A virtual Indian train where strangers share a compartment and everyone speaks their own language.",
+  "description": "A multilingual murder mystery on an Indian night train",
   "type": "module",
   "private": true,
   "engines": {

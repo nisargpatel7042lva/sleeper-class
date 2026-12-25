@@ -152,7 +152,8 @@ export function createApp({ sarvam, timing, maxPerDay = 400, log = () => {} }) {
           return text ? talk({ text }) : undefined;
         }
         case 'start': return room.start();
-        case 'doneStory': return room.nextStory(player);
+        case 'fill': return room.addGuests();
+        case 'doneAlibi': return room.nextAlibi(player);
         case 'ready': return room.markReady(player);
         case 'vote': return room.vote(player, String(msg.target));
         case 'confused': return room.confused(player, Number(msg.id));
@@ -171,7 +172,7 @@ export function createApp({ sarvam, timing, maxPerDay = 400, log = () => {} }) {
       ws.ping();
     }
     for (const [code, room] of rooms) {
-      if (!room.online.length && Date.now() - room.touched > 10 * 60_000) { room.close(); rooms.delete(code); }
+      if (!room.humans.length && Date.now() - room.touched > 10 * 60_000) { room.close(); rooms.delete(code); }
     }
   }, 25_000);
 

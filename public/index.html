@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#17375e">
   <title>Sleeper Class</title>
-  <meta name="description" content="Share a train compartment with people from all over India. Everyone speaks their own language.">
+  <meta name="description" content="A murder mystery on a night train across India. Everyone speaks their own language.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚆</text></svg>">
   <link rel="stylesheet" href="/style.css">
   <link rel="modulepreload" href="/scene/index.js">
@@ -18,7 +18,7 @@
   <main id="join" class="join">
     <div class="join-head">
       <h1>Sleeper Class</h1>
-      <p class="lead">Share a compartment. Speak your own language. Catch the liar.</p>
+      <p class="lead">A murder on the night train. Everyone speaks their own language. One of you did it.</p>
     </div>
     <form id="joinForm" class="ticket">
       <label>Your name
@@ -77,6 +77,11 @@
       <section id="log" class="log" aria-live="polite"></section>
     </aside>
 
+    <aside id="notes" class="chat notes" aria-label="Clues and secrets">
+      <div class="chat-top"><h2>Clues and secrets</h2><button id="closeNotes" type="button">Close</button></div>
+      <section id="notesBody" class="notes-body"></section>
+    </aside>
+
     <footer id="bottom">
       <p id="status" class="status" role="status"></p>
       <div class="reactions" aria-label="React">
@@ -88,7 +93,8 @@
       <button id="talk" class="talk" type="button">Hold to talk</button>
       <div class="tools">
         <button id="openType" type="button" aria-expanded="false" aria-controls="typeForm">Type</button>
-        <button id="openChat" type="button" aria-expanded="false" aria-controls="chat">Read chat</button>
+        <button id="openChat" type="button" aria-expanded="false" aria-controls="chat">Chat</button>
+        <button id="openNotes" type="button" aria-expanded="false" aria-controls="notes" hidden>Clues</button>
       </div>
       <form id="typeForm" class="type" hidden>
         <input id="typed" maxlength="500" aria-label="Type a message" placeholder="Type in your language">

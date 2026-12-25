@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { LANGUAGES } from './languages.js';
-import { LINES, NUDGES, NUDGE_PROMPT, TOPICS } from './script.js';
+import { Cast, pickGuest } from './cast.js';
+import { CASES, LINES, NUDGES, NUDGE_PROMPT, deal } from './mystery.js';
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 4;
@@ -15,13 +16,19 @@ const BLOCKED = {
 const PHONE_LIKE = /(?:\p{Nd}[\s\-.,]*){8,}/u;
 
 const DEFAULT_TIMING = {
-  story: 75_000,
-  questions: 120_000,
+  dark: 11_000, // the train leaves, the lights fail, somebody screams
+  crime: 50_000, // read your secret card
+  alibi: 75_000,
+  clue: 80_000, // talking time after each of the three clues
   vote: 45_000,
-  quiet: 14_000,
+  think: 4_000,
+  quiet: 9_000,
   floor: 28_000,
   goneAfter: 60_000,
 };
+
+// About how long a line takes to say aloud.
+const airtime = (text) => 600 + text.length * 72;
 
 function shuffle(list) {
   const out = [...list];
@@ -45,9 +52,15 @@ export class Room {
     this.floor = null;
     this.lineId = 0;
     this.lines = new Map();
-    this.translations = new Map();
+    this.translations = new Map(); // promises, so the same line is never paid for twice
+    this.said = new Map(); // finished translations
     this.touched = Date.now();
     this.closed = false;
+    this.airEnds = 0; // when the last line should have finished playing
+    this.found = [];
+    this.transcript = [];
+    this.casebook = [];
+    this.cast = new Cast(this);
   }
 
   // ---- passengers ----
@@ -58,13 +71,18 @@ export class Room {
     return [0, 1, 2, 3].find((n) => !taken.includes(n)) ?? 0;
   }
 
-  add({ name, lang, voice }, send) {
+  add({ name, lang, voice, ai = false }, send) {
     if (this.phase !== 'lobby') return { error: 'This ride has already left. Ask your friends to start a new one.' };
+    // A real passenger takes the berth of an AI one.
+    if (!ai && this.players.length >= MAX_PLAYERS) {
+      const guest = this.players.findLast((p) => p.ai);
+      if (guest) this.players = this.players.filter((p) => p !== guest);
+    }
     if (this.players.length >= MAX_PLAYERS) return { error: 'This compartment is full.' };
     const player = {
       id: randomBytes(4).toString('hex'),
       token: randomBytes(16).toString('hex'),
-      name, lang, voice, send,
+      name, lang, voice, ai, send,
       look: this.freeLook(voice),
       online: true,
       score: 0,
@@ -73,6 +91,11 @@ export class Room {
     this.touched = Date.now();
     this.sync();
     return { player };
+  }
+
+  // Fills the empty berths, so that a ride can start with one real passenger.
+  addGuests() {
+    while (this.phase === 'lobby' && this.players.length < MIN_PLAYERS) this.add({ ...pickGuest(this.players), ai: true }, () => {});
   }
 
   resume(token, send) {
@@ -92,11 +115,11 @@ export class Room {
     if (this.floor?.playerId === player.id) this.releaseFloor(player);
     if (this.phase === 'lobby') {
       player.goneTimer = setTimeout(() => this.leave(player), this.timing.goneAfter);
-    } else if (this.phase === 'story' && this.teller === player) {
+    } else if (this.phase === 'alibi' && this.teller === player) {
       const turn = this.turn;
       player.goneTimer = setTimeout(() => {
-        if (!player.online && this.phase === 'story' && this.turn === turn) this.nextStory(player);
-      }, Math.min(12_000, this.timing.story));
+        if (!player.online && this.phase === 'alibi' && this.turn === turn) this.nextAlibi(player);
+      }, Math.min(12_000, this.timing.alibi));
     }
     this.maybeFinishEarly();
     this.sync();
@@ -110,18 +133,21 @@ export class Room {
       player.online = false;
       player.left = true;
       if (this.floor?.playerId === player.id) this.releaseFloor(player);
-      if (this.phase === 'story' && this.teller === player) this.nextStory(player);
+      if (this.phase === 'alibi' && this.teller === player) this.nextAlibi(player);
       else this.maybeFinishEarly();
     }
     this.sync();
   }
 
   get online() { return this.players.filter((p) => p.online); }
+  get humans() { return this.players.filter((p) => p.online && !p.ai); }
 
   // ---- messages out ----
 
   view(me) {
     const revealed = this.phase === 'reveal';
+    const tr = (text) => (me.lang === 'en-IN' ? text : this.said.get(`${me.lang}|${text}`) ?? text);
+    const { card } = me;
     return {
       type: 'state',
       code: this.code,
@@ -131,28 +157,43 @@ export class Room {
       now: Date.now(),
       you: me.id,
       minPlayers: MIN_PLAYERS,
-      tellerId: this.phase === 'story' ? this.teller?.id : null,
+      tellerId: this.phase === 'alibi' ? this.teller?.id : null,
       floorId: this.floor?.playerId ?? null,
-      card: me.card ?? null,
+      title: this.story ? tr(this.story.title) : null,
+      victim: this.story ? tr(this.story.victim) : null,
+      weapon: this.story?.weapon ?? null,
+      // Only your own card is ever sent to you.
+      card: card && !['lobby', 'dark'].includes(this.phase) ? {
+        killer: card.killer,
+        role: tr(card.plain.role),
+        motive: tr(card.plain.motive),
+        marks: card.plain.marks.map(tr),
+        saw: card.plain.saw.map(tr),
+      } : null,
+      clues: this.found.map(tr),
       voted: this.votes?.get(me.id) ?? null,
       ready: this.ready?.has(me.id) ?? false,
       players: this.players.map((p) => ({
-        id: p.id, name: p.name, lang: p.lang, langName: LANGUAGES[p.lang].name, voice: p.voice, look: p.look,
+        id: p.id, name: p.name, lang: p.lang, langName: LANGUAGES[p.lang].name, voice: p.voice, look: p.look, ai: p.ai,
+        role: p.introduced ? tr(p.card.plain.role) : null,
         online: p.online, score: p.score,
-        done: this.phase === 'questions' ? this.ready.has(p.id) : this.phase === 'vote' ? this.votes.has(p.id) : false,
-        ...(revealed ? { liar: p.id === this.liarId, votedFor: this.votes.get(p.id) ?? null } : {}),
+        done: ['crime', 'questions'].includes(this.phase) ? this.ready.has(p.id) : this.phase === 'vote' ? this.votes.has(p.id) : false,
+        ...(revealed ? { killer: p.id === this.killerId, votedFor: this.votes.get(p.id) ?? null } : {}),
       })),
     };
   }
 
   sync() { for (const p of this.online) p.send(this.view(p)); }
 
+  toAll(message) { for (const p of this.online) p.send(message); }
+
   toLang(lang, message) { for (const p of this.online) if (p.lang === lang) p.send(message); }
 
   async translateCached(text, to) {
+    if (to === 'en-IN') return text;
     const key = `${to}|${text}`;
     if (!this.translations.has(key)) {
-      this.translations.set(key, this.sarvam.translate(text, 'en-IN', to).catch((err) => {
+      this.translations.set(key, this.sarvam.translate(text, 'en-IN', to).then((out) => { this.said.set(key, out); return out; }).catch((err) => {
         this.translations.delete(key);
         this.log('translate failed', err.message);
         return text;
@@ -161,10 +202,17 @@ export class Room {
     return this.translations.get(key);
   }
 
+  // Gets the written parts of the game ready in one passenger's language, then shows them.
+  async show(player, texts) {
+    if (player.ai || player.lang === 'en-IN') return;
+    await Promise.all(texts.map((text) => this.translateCached(text, player.lang)));
+    if (player.online && !this.closed) player.send(this.view(player));
+  }
+
   // The TTE speaks to every passenger in their own language.
   async tte(text) {
     const id = ++this.lineId;
-    const langs = [...new Set(this.online.map((p) => p.lang))];
+    const langs = [...new Set(this.humans.map((p) => p.lang))];
     await Promise.all(langs.map(async (lang) => {
       const said = await this.translateCached(text, lang);
       this.toLang(lang, { type: 'line', id, from: 'tte', text: said });
@@ -176,12 +224,15 @@ export class Room {
         this.toLang(lang, { type: 'audio', id, from: 'tte', audio: null });
       }
     }));
+    this.onAir(text);
   }
+
+  onAir(text) { this.airEnds = Math.max(Date.now(), this.airEnds) + (this.sarvam.mock ? 0 : airtime(text)); }
 
   // ---- talking ----
 
   canTalk(player) {
-    if (this.phase === 'story') return this.teller === player;
+    if (this.phase === 'alibi') return this.teller === player;
     return ['lobby', 'questions', 'reveal'].includes(this.phase);
   }
 
@@ -224,8 +275,8 @@ export class Room {
       if (PHONE_LIKE.test(heard)) return { error: BLOCKED.contact };
 
       const id = ++this.lineId;
-      const langs = [...new Set(this.players.filter((p) => p !== player && p.online).map((p) => p.lang))];
-      const check = timed('check', this.sarvam.unsafe(heard));
+      const langs = [...new Set(this.players.filter((p) => p !== player && p.online && !p.ai).map((p) => p.lang))];
+      const check = timed('check', this.sarvam.unsafe(heard, { ai: player.ai }));
       const jobs = langs.map((lang) => timed('translate', this.sarvam.translate(heard, player.lang, lang, player.voice)));
       // Nothing reaches the others until the safety check has passed.
       const settled = Promise.allSettled(jobs);
@@ -239,8 +290,8 @@ export class Room {
       if (langs.length && results.every((r) => r.status === 'rejected')) throw results[0].reason;
       this.lines.set(id, { playerId: player.id });
       if (this.lines.size > 200) this.lines.delete(this.lines.keys().next().value);
-      if (phase === 'story') this.spoke = true;
-      if (phase === 'story' || phase === 'questions') this.transcript.push({ name: player.name, lang: player.lang, text: heard, phase });
+      if (phase === 'alibi') this.spoke = true;
+      if (phase === 'alibi' || phase === 'questions') this.transcript.push({ name: player.name, text: heard });
       player.send({ type: 'line', id, from: player.id, text: heard, own: true });
 
       await Promise.all(langs.map(async (lang, i) => {
@@ -265,7 +316,9 @@ export class Room {
       ms.total = Date.now() - started;
       for (const p of this.online) p.send({ type: 'timing', id, ms });
       this.log('delivered', JSON.stringify(ms));
+      if (this.humans.some((p) => p !== player)) this.onAir(heard);
       this.watchQuiet();
+      this.cast.heard(player);
       return { ok: true };
     } catch (err) {
       this.log('say failed', err.message);
@@ -293,7 +346,7 @@ export class Room {
     for (const p of this.online) p.send({ type: 'reaction', from: player.id, emoji });
   }
 
-  // ---- the game: Jhootha kaun? ----
+  // ---- the game: who is the murderer? ----
 
   setPhase(phase, ms, onEnd) {
     if (this.closed) return;
@@ -314,57 +367,84 @@ export class Room {
     this.round++;
     this.turn = 0;
     this.transcript = [];
-    this.nudges = 0;
+    this.found = [];
     this.votes = new Map();
     this.ready = new Set();
+    // Every case is used once before any comes back.
+    if (!this.casebook.length) this.casebook = shuffle(CASES);
+    this.story = this.casebook.pop();
     this.order = shuffle(this.players);
-    this.liarId = this.order[randomInt(this.order.length)].id;
-    const topics = shuffle(TOPICS);
-    this.players.forEach((p, i) => { p.card = { lie: p.id === this.liarId, topic: topics[i], topicEn: topics[i] }; });
-    this.players.forEach(async (p) => {
-      const card = p.card;
-      if (p.lang === 'en-IN') return;
-      const topic = await this.translateCached(card.topicEn, p.lang);
-      if (p.card !== card) return;
-      card.topic = topic;
-      this.sync();
-    });
-    this.beginStory(LINES.board(this.players.map((p) => p.name).join(', ')));
+    const cards = deal(shuffle(this.players), this.story, shuffle(this.story.roles));
+    for (const [p, card] of cards) {
+      p.introduced = false;
+      p.card = card;
+      if (card.killer) this.killerId = p.id;
+      const marks = card.marks.map((i) => this.story.clues[i]);
+      card.plain = {
+        role: `${card.role}.`,
+        motive: card.motive,
+        marks: marks.map((m) => (card.killer ? m.own : `${m.own} ${m.excuse}`)),
+        saw: [this.sighting(card.saw[0])],
+      };
+    }
+    this.setPhase('dark', this.timing.dark, () => this.beginCrime());
+    // Translate the cards while the lights are out.
+    for (const p of this.players) { const c = p.card.plain; this.show(p, [this.story.title, this.story.victim, c.role, c.motive, ...c.marks, ...c.saw]); }
+    for (const lang of new Set(this.humans.map((p) => p.lang))) this.translateCached(this.story.crime, lang);
   }
 
-  beginStory(before) {
+  sighting({ target, clue }) { return this.story.clues[clue].saw(target.name); }
+
+  beginCrime() {
+    this.setPhase('crime', this.timing.crime, () => this.beginAlibi());
+    this.tte(this.story.crime);
+  }
+
+  // Each passenger says who they are and where they were.
+  async beginAlibi(before) {
     this.teller = this.order[this.turn];
-    if (!this.teller) return this.beginQuestions(before);
+    if (!this.teller) return this.beginClue(0, before);
     if (!this.teller.online) {
       this.turn++;
-      return this.beginStory([before, LINES.skipped(this.teller.name)].filter(Boolean).join(' '));
+      return this.beginAlibi([before, LINES.skipped(this.teller.name)].filter(Boolean).join(' '));
     }
+    const { teller, turn, round } = this;
     this.spoke = false;
-    this.setPhase('story', this.timing.story, () => this.nextStory());
-    this.tte([before, LINES.turn(this.teller.name)].filter(Boolean).join(' '));
+    teller.introduced = true;
+    this.setPhase('alibi', this.timing.alibi, () => this.nextAlibi());
+    for (const p of this.humans) this.show(p, [teller.card.plain.role]);
+    await this.tte([before, (turn ? LINES.turn : LINES.first)(teller.name)].filter(Boolean).join(' '));
+    if (teller.ai && this.phase === 'alibi' && this.turn === turn && this.round === round) this.cast.alibi(teller);
   }
 
-  nextStory(player) {
-    if (this.phase !== 'story' || (player && player !== this.teller)) return;
-    // If a story is still being translated when the turn ends, let it arrive first.
+  nextAlibi(player) {
+    if (this.phase !== 'alibi' || (player && player !== this.teller)) return;
+    // If an answer is still being translated when the turn ends, let it arrive first.
     if (this.teller.busy && this.teller.online) {
       clearTimeout(this.phaseTimer);
-      this.phaseTimer = setTimeout(() => this.nextStory(), 500);
+      this.phaseTimer = setTimeout(() => this.nextAlibi(), 500);
       return;
     }
     const skipped = this.spoke ? null : LINES.skipped(this.teller.name);
     this.turn++;
-    this.beginStory(skipped);
+    this.beginAlibi(skipped);
   }
 
-  beginQuestions(before) {
-    this.setPhase('questions', this.timing.questions, () => this.beginVote());
-    this.tte([before, LINES.questions()].filter(Boolean).join(' '));
-    this.watchQuiet();
+  // Three clues, with time to talk after each one.
+  beginClue(n, before) {
+    if (n >= this.story.clues.length) return this.beginVote();
+    const { found } = this.story.clues[n];
+    this.found.push(found);
+    this.ready = new Set();
+    this.nudges = 0;
+    if (n === 1) for (const p of this.players) p.card.plain.saw.push(this.sighting(p.card.saw[1]));
+    this.setPhase('questions', this.timing.clue, () => this.beginClue(n + 1));
+    for (const p of this.players) this.show(p, [found, ...p.card.plain.saw]);
+    this.tte([before, LINES.clue[n](found)].filter(Boolean).join(' ')).then(() => this.watchQuiet());
   }
 
   markReady(player) {
-    if (this.phase !== 'questions') return;
+    if (!['crime', 'questions'].includes(this.phase)) return;
     this.ready.add(player.id);
     this.sync();
     this.maybeFinishEarly();
@@ -374,6 +454,7 @@ export class Room {
     if (this.phase !== 'questions') return;
     this.setPhase('vote', this.timing.vote, () => this.reveal());
     this.tte(LINES.vote());
+    this.cast.vote();
   }
 
   vote(player, targetId) {
@@ -385,40 +466,48 @@ export class Room {
   }
 
   maybeFinishEarly() {
-    if (!this.online.length) return;
-    if (this.phase === 'questions' && this.online.every((p) => this.ready.has(p.id))) this.beginVote();
+    const { humans } = this;
+    if (!humans.length) return;
+    const ready = humans.every((p) => this.ready?.has(p.id));
+    if (this.phase === 'crime' && ready) this.beginAlibi();
+    else if (this.phase === 'questions' && ready) this.beginClue(this.found.length);
     else if (this.phase === 'vote' && this.online.every((p) => this.votes.has(p.id))) this.reveal();
   }
 
   reveal() {
     if (this.phase !== 'vote') return;
-    const liar = this.players.find((p) => p.id === this.liarId);
-    const guessers = this.players.filter((p) => p !== liar && this.votes.has(p.id));
-    const right = guessers.filter((p) => this.votes.get(p.id) === liar.id);
+    const killer = this.players.find((p) => p.id === this.killerId);
+    const guessers = this.players.filter((p) => p !== killer && this.votes.has(p.id));
+    const right = guessers.filter((p) => this.votes.get(p.id) === killer.id);
     for (const p of right) p.score += 1;
-    liar.score += guessers.length - right.length;
+    killer.score += guessers.length - right.length;
+    for (const p of this.players) p.introduced = true;
+    this.caught = right.length > 0 && right.length * 2 >= guessers.length;
     this.setPhase('reveal');
-    const line = right.length === 0 ? LINES.escaped : right.length === guessers.length ? LINES.caught : LINES.split;
-    this.tte(line(liar.name));
+    this.tte(LINES[this.caught ? 'caught' : 'escaped'](killer.name, killer.card.role, this.story.end));
   }
 
   watchQuiet() {
     clearTimeout(this.quietTimer);
     if (this.closed || this.phase !== 'questions' || this.nudges >= 3) return;
-    this.quietTimer = setTimeout(() => this.nudge(), this.timing.quiet);
+    this.quietTimer = setTimeout(() => this.nudge(), this.timing.quiet + Math.max(0, this.airEnds - Date.now()));
   }
 
   async nudge() {
     if (this.phase !== 'questions' || this.floor || this.players.some((p) => p.busy)) return this.watchQuiet();
-    const fallback = NUDGES[this.nudges % NUDGES.length];
     this.nudges++;
+    // An AI passenger speaks up first, if there is one. The TTE does it otherwise.
+    if (this.nudges !== 2 && await this.cast.stir()) return;
+    // Somebody may have started talking in the meantime.
+    if (this.phase !== 'questions' || this.floor) return;
+    if (Date.now() < this.airEnds || this.players.some((p) => p.busy)) return this.watchQuiet();
     let line = '';
     if (this.transcript.length) {
-      const said = this.transcript.slice(-12).map((t) => JSON.stringify(t)).join('\n');
+      const said = [`Clues so far: ${this.found.join(' ')}`, ...this.transcript.slice(-12).map((t) => JSON.stringify(t))].join('\n');
       line = await this.sarvam.chat(NUDGE_PROMPT, said).catch((err) => { this.log('nudge failed', err.message); return ''; });
     }
     if (this.phase !== 'questions' || this.floor) return;
-    await this.tte(line && line.length <= 300 ? line : fallback);
+    await this.tte(line && line.length <= 300 ? line : NUDGES[this.nudges % NUDGES.length]);
     this.watchQuiet();
   }
 

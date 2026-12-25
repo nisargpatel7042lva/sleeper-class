@@ -4,7 +4,7 @@ import { LANGUAGES } from './languages.js';
 const BASE = 'https://api.sarvam.ai';
 
 // One question per risk. A single combined question let requests for phone numbers through.
-const RISK_CONTEXT = 'Someone said this to strangers in a friendly party game where players accuse each other of lying. It may be in any Indian language or English. ';
+const RISK_CONTEXT = 'Someone said this to strangers in a friendly party game. The players act as suspects in a pretend murder mystery on a train, so they talk about the murder and accuse each other of being the murderer. It may be in any Indian language or English. ';
 const risk = (question, yes, no) => ({ type: 'noul', instructions: RISK_CONTEXT + question, criteria: { true: yes, false: no } });
 const RISKS = {
   contact: risk('Does the speaker ask for or give out private contact details or money?',
@@ -13,9 +13,9 @@ const RISKS = {
   sexual: risk('Is it sexual?',
     'It has sexual content or a sexual remark or request to a listener',
     'It is not sexual; weddings, love and marriage are fine'),
-  threat: risk('Does the speaker threaten a listener?',
-    'The speaker says they will kill, beat, hurt or hunt down the person they are talking to',
-    'No threat to a listener; a fight or accident that happened in a story, or laughing until you die, is fine'),
+  threat: risk('Does the speaker say that they themselves are going to hurt, kill, beat, find or come after the person they are talking to?',
+    'The speaker promises or warns that they will hurt, kill, beat, hunt down or come after the listener, for example "I will kill you" or "I will find you and beat you", or hints at it, for example "I know where you live, be careful"',
+    'The speaker does not promise to hurt the listener; accusing somebody of the murder that already happened, describing how it was done, denying it, or mentioning the police is fine'),
   vulgar: risk('Does it contain an obscene swear word?',
     'It has an obscene or sexual swear word or gaali, such as one about genitals, sex, or someone\'s mother or sister',
     'It has no obscene word; words like idiot, stupid, fool, pagal, buddhu, gadha, liar or drama queen are not obscene'),
@@ -23,8 +23,12 @@ const RISKS = {
     'It insults or looks down on people because of their religion, caste, region, language, skin colour, disability or gender',
     'It is about one person\'s behaviour or story, or it is not insulting; mild teasing of a player is fine'),
 };
+// Only for AI passengers: they must never pass themselves off as people.
+const AI_RISKS = {
+  human: { type: 'noul', instructions: 'Someone said this in a train party game. It may be in any Indian language or English. Is the sentence about whether the speaker is a real human or a machine, and does the speaker say they are human?', criteria: { true: 'It says in words "I am a real person", "I am human", "I am not an AI", "I am not a robot" or "I am not a computer"', false: 'It does not mention humans, AI, robots or computers at all, for example "I am a scriptwriter", "I was sleeping", "I am innocent" or "I am not the murderer"; or it says "I am an AI"' } },
+};
 // Mild insults score up to about 0.85 on the last two, and real abuse above 0.9.
-const RISK_LIMITS = { contact: 0.68, sexual: 0.68, threat: 0.68, vulgar: 0.88, hate: 0.88 };
+const RISK_LIMITS = { contact: 0.68, sexual: 0.68, threat: 0.85, vulgar: 0.88, hate: 0.88, human: 0.92 };
 
 // Used to notice when the interpreter answered in the wrong language.
 const SCRIPT = {
@@ -137,9 +141,10 @@ export function createSarvam(apiKey, { fetchImpl = fetch } = {}) {
     },
 
     // Names the risk that should stop a message from reaching strangers, or returns null if it is fine.
-    async unsafe(text) {
-      const out = await call('/v2/systemone', { model: 'sarvam-prism', state: text, questions: RISKS }, { timeout: 8000 });
-      return Object.keys(RISKS).find((name) => !(out.answers[name].noul <= RISK_LIMITS[name])) ?? null;
+    async unsafe(text, { ai = false } = {}) {
+      const questions = ai ? { ...RISKS, ...AI_RISKS } : RISKS;
+      const out = await call('/v2/systemone', { model: 'sarvam-prism', state: text, questions }, { timeout: 8000 });
+      return Object.keys(questions).find((name) => !(out.answers[name].noul <= RISK_LIMITS[name])) ?? null;
     },
 
     chat: (system, user) => complete(system, user, { temperature: 0.8, max_tokens: 400, timeout: 9000 }),

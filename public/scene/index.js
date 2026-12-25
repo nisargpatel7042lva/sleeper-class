@@ -48,12 +48,15 @@ export function createStage(canvas, { still = false } = {}) {
   tte.root.visible = false; cabin.add(tte.root);
   let tteIn = 0; let tteWanted = false; let tteLeaveAt = 0;
 
-  let mode = 'outside'; let phase = 'lobby'; let speaker = null; let liar = null; let teller = null;
+  let mode = 'outside'; let phase = 'lobby'; let speaker = null; let killer = null; let teller = null;
+  let lightsOutAt = Infinity; let power = 1; let horrorUntil = 0; let nextFlash = 0; let onStorm = () => {};
+  const clock = () => performance.now() / 1000; // real time, so the story keeps its pace on a slow phone
+  const berth = v(0.72, 1.62, -0.8); // where the victim is
   let time = 0; let last = 0; let running = true; let insetTop = 0; let insetBottom = 0; let insetLeft = 0;
   let width = 1; let height = 1; let quality = 1; let slow = 0; let tick = false; let onFrame = () => {};
   const pointer = { x: 0, y: 0 };
   const eye = v(0, 1.4, 3); const aimAt = v(0, 1, -1); const wantEye = v(0, 0, 0); const wantAim = v(0, 0, 0);
-  let fov = 48; let cut = true; let clack = 0; let jolt = 0;
+  let fov = 48; let cut = true; let fanSpeed = 17; let clack = 0; let jolt = 0;
   const sway = { roll: 0, y: 0 };
 
   function resize() {
@@ -83,8 +86,9 @@ export function createStage(canvas, { still = false } = {}) {
       const half = Math.tan(fov * Math.PI / 360) * (freeH / height);
       const back = clamp(1.32 / (half * aspect) - 0.55, 1.55, 4.4);
       wantEye.set(0, 1.42, back); wantAim.set(0, 1.02, -0.9);
-      const focus = tteIn > 0.25 && speaker === 'tte' ? 'tte' : phase === 'reveal' && liar && speaker !== 'tte' ? liar : speaker ?? (phase === 'story' ? teller : null);
-      if (focus === 'tte') { wantEye.set(-0.34, 1.5, Math.max(2.35, back * 0.86)); wantAim.set(0.05, tall ? 1.5 : 1.2, -0.3); }
+      const focus = tteIn > 0.25 && speaker === 'tte' ? 'tte' : phase === 'reveal' && killer && speaker !== 'tte' ? killer : speaker ?? (phase === 'alibi' ? teller : null);
+      if (clock() < horrorUntil && speaker !== 'tte') { wantEye.set(-0.62, 1.42, tall ? 1.35 : 0.95); wantAim.copy(berth); }
+      else if (focus === 'tte') { wantEye.set(-0.34, 1.5, Math.max(2.35, back * 0.86)); wantAim.set(0.05, tall ? 1.5 : 1.2, -0.3); }
       else if (focus && headOf(focus, h)) {
         const near = tall ? 0.72 : 0.55;
         const close = clamp(0.52 / (half * aspect), 1.15, 2.3);
@@ -136,7 +140,9 @@ export function createStage(canvas, { still = false } = {}) {
     if (real < 0.5) tune(real, dt);
 
     const moving = mode === 'outside' ? CRUISE : phase === 'lobby' || !phase ? 0 : CRUISE;
-    world.update(dt, moving, false);
+    world.update(Math.min(real, 0.25), moving);
+    // By the time the lights fail, the station is far behind, even on a slow phone.
+    if (phase === 'dark' && world.station.visible && clock() > lightsOutAt) { world.station.visible = false; world.speed = CRUISE; world.settle(); }
     const pace = world.speed / CRUISE;
     // The coach rocks slowly and knocks at each rail joint.
     clack += world.speed * dt / 13;
@@ -147,17 +153,27 @@ export function createStage(canvas, { still = false } = {}) {
     sway.y = calm * (0.004 * Math.sin(time * 5.1) + 0.007 * jolt * Math.sin(time * 34));
     cabin.rotation.z = sway.roll; cabin.position.y = sway.y;
     inside.bag.rotation.z = -sway.roll * 7 + calm * 0.05 * Math.sin(time * 1.3);
-    for (const fan of inside.fans) fan.rotation.y += dt * 17;
+    // The power fails in the tunnel of the night, and the fans run down.
+    const wantPower = clock() > lightsOutAt ? 0 : clock() > lightsOutAt - 0.9 && !still ? (Math.sin(time * 47) > 0.1 ? 1 : 0.25) : 1;
+    power = ease(power, wantPower, 22, dt); fanSpeed = ease(fanSpeed, wantPower * 17, 0.9, dt);
+    for (const fan of inside.fans) fan.rotation.y += dt * fanSpeed;
+    // Lightning now and then, never a rapid flicker.
+    if (mode === 'inside' && world.now.rain > 0.5 && time > nextFlash) {
+      if (nextFlash) { if (!still) world.flash.value = 1; onStorm(); }
+      nextFlash = time + (clock() > lightsOutAt ? 2.2 : 7 + Math.random() * 6);
+    }
 
     const { now: sky0 } = world;
     const flicker = mode === 'inside' && pace > 0.3 && !still ? 1 - 0.55 * Math.max(0, Math.sin(world.travelled / 21 * Math.PI * 2)) ** 24 : 1;
     if (mode === 'outside') { sun.position.set(20 - 30, 40, -45); sun.target.position.set(10, 0, 0); sun.castShadow = false; }
     else { sun.position.copy(sky0.sunAt).multiplyScalar(1.05); sun.target.position.set(0, 0.35, -0.9); sun.castShadow = true; }
-    sun.color.copy(sky0.sun); sun.intensity = sky0.sunPower * flicker * (mode === 'outside' ? 1 : 1.6);
+    const bolt = world.flash.value;
+    sun.color.copy(sky0.sun); sun.intensity = bolt * 5 +  sky0.sunPower * flicker * (mode === 'outside' ? 1 : 1.6);
     sky.color.copy(sky0.sky); sky.groundColor.copy(sky0.earth); sky.intensity = sky0.fill * (mode === 'outside' ? 1.3 : 1.2);
     if (mode === 'inside') { sky.color.lerp(WHITE, 0.55); sky.groundColor.lerp(WHITE, 0.45); }
-    lamp.intensity = sky0.lamp * 5; front.intensity = mode === 'outside' ? 0.2 : 0.55 + sky0.fill * 0.6;
-    inside.lamp.material.color.set('#fff3d6').multiplyScalar(0.35 + sky0.lamp * 0.75);
+    lamp.intensity = sky0.lamp * 5 * power; front.intensity = mode === 'outside' ? 0.2 : (0.55 + sky0.fill * 0.6) * mix(0.03, 1, power) + bolt * 0.5;
+    if (mode === 'inside') sky.intensity = sky.intensity * mix(0.14, 1, power) + bolt * 0.7;
+    inside.lamp.material.color.set('#fff3d6').multiplyScalar(0.06 + (0.29 + sky0.lamp * 0.75) * power);
     inside.night.material.color.set('#5b86ff').multiplyScalar(0.25 + sky0.night * 1.1);
 
     // The TTE walks in from the corridor when he has something to say.
@@ -172,9 +188,11 @@ export function createStage(canvas, { still = false } = {}) {
       tte.update(dt, sway);
     }
 
-    const focusId = speaker ?? (phase === 'reveal' ? liar : phase === 'story' ? teller : null);
+    const focusId = speaker ?? (phase === 'reveal' ? killer : phase === 'alibi' ? teller : null);
+    const horror = clock() < horrorUntil;
     for (const [id, p] of people) {
       if (p.away) { p.body.lookAt(h.set(p.seat.x * 0.4, 0.4, p.seat.z + 0.5)); }
+      else if (horror) p.body.lookAt(berth);
       else if (focusId && focusId !== id && headOf(focusId, h)) p.body.lookAt(h);
       else {
         // The person talking looks from one listener to the next.
@@ -190,7 +208,7 @@ export function createStage(canvas, { still = false } = {}) {
       if (!world.chaiwala.act && Math.sin(time * 0.8) > 0.97) world.chaiwala.do('chai', 3);
       world.chaiwala.update(dt, { roll: 0 });
     }
-    if (phase === 'reveal' && liar && headOf(liar, h)) { spot.position.set(h.x * 0.75, h.y + 0.75, h.z + 0.35); spot.intensity = ease(spot.intensity, 3.2, 2, dt); } else spot.intensity = ease(spot.intensity, 0, 4, dt);
+    if (phase === 'reveal' && killer && headOf(killer, h)) { spot.position.set(h.x * 0.75, h.y + 0.75, h.z + 0.35); spot.intensity = ease(spot.intensity, 3.2, 2, dt); } else spot.intensity = ease(spot.intensity, 0, 4, dt);
 
     direct(dt);
     outside.train.visible = mode === 'outside'; cabin.visible = mode === 'inside';
@@ -212,7 +230,7 @@ export function createStage(canvas, { still = false } = {}) {
 
   return {
     enter() { if (mode === 'inside') return; mode = 'inside'; phase = null; world.arrive(); cut = true; },
-    leave() { mode = 'outside'; phase = 'lobby'; speaker = liar = teller = null; world.goal = TIMES.morning; world.speed = CRUISE; world.station.visible = false; for (const id of [...people.keys()]) this.remove(id); tteWanted = false; tteIn = 0; cut = true; },
+    leave() { mode = 'outside'; phase = 'lobby'; speaker = killer = teller = null; inside.crime.visible = false; lightsOutAt = Infinity; world.goal = TIMES.morning; world.speed = CRUISE; world.station.visible = false; for (const id of [...people.keys()]) this.remove(id); tteWanted = false; tteIn = 0; cut = true; },
     remove(id) { const p = people.get(id); if (!p) return; cabin.remove(p.body.root); p.body.root.traverse((o) => { o.geometry?.dispose(); }); people.delete(id); },
     // players: [{ id, look, voice, online, me }]
     seat(players) {
@@ -229,14 +247,24 @@ export function createStage(canvas, { still = false } = {}) {
         people.get(p.id).away = !p.online;
       }
     },
-    setPhase(next, { tellerId, liarId, votes = {} } = {}) {
+    // `left` is how many seconds this part of the ride still has.
+    setPhase(next, { tellerId, killerId, votes = {}, left = 0, clues = 0, weapon } = {}) {
       if (next !== phase && next === 'lobby') world.arrive();
       // Coming back in the middle of a ride: the train is already on its way.
-      if (phase === null && next !== 'lobby') { world.station.visible = false; world.speed = CRUISE; }
-      phase = next; teller = tellerId ?? null; liar = next === 'reveal' ? liarId : null;
-      world.goal = TIMES[{ lobby: 'morning', story: 'day', questions: 'dusk', vote: 'night', reveal: 'reveal' }[next]];
+      const arriving = phase === null;
+      if (arriving && next !== 'lobby') { world.station.visible = false; world.speed = CRUISE; }
+      const changed = phase !== next; const wasDark = phase === 'dark';
+      phase = next; teller = tellerId ?? null; killer = next === 'reveal' ? killerId : null;
+      world.goal = TIMES[{ lobby: 'dusk', dark: 'storm', crime: 'storm', alibi: 'storm', questions: 'night', vote: 'storm', reveal: 'dawn' }[next]];
+      if (arriving) world.settle();
+      if (next !== 'dark') lightsOutAt = Infinity; else if (changed) lightsOutAt = clock() + Math.max(0, left - 4.6);
+      // The lights come back, and everybody sees the berth.
+      if (wasDark && next === 'crime') { horrorUntil = clock() + 5; for (const p of people.values()) p.body.do('gasp', 3.4); }
+      inside.crime.visible = !['lobby', 'dark'].includes(next);
+      for (const [name, prop] of Object.entries(inside.props)) prop.visible = name === weapon;
+      inside.markers.forEach((m, i) => { m.visible = i < clues; });
       for (const [id, p] of people) {
-        p.body.mood = next !== 'reveal' ? 'idle' : id === liar ? 'caught' : 'happy';
+        p.body.mood = next !== 'reveal' ? 'idle' : id === killer ? 'caught' : 'happy';
         const target = next === 'reveal' && votes[id] ? people.get(votes[id])?.body : null;
         p.body.pointAt(target ? target.headPoint(v(0, 0, 0)).add(v(0, -0.15, 0)) : null);
       }
@@ -249,7 +277,7 @@ export function createStage(canvas, { still = false } = {}) {
     },
     hush(id) { (id === 'tte' ? tte : people.get(id)?.body)?.speak(null); if (speaker === id) speaker = null; if (id === 'tte') tteLeaveAt = time + 0.8; },
     callTte() { if (speaker && speaker !== 'tte') return; tteWanted = true; tteLeaveAt = time + 9; },
-    react(id, act) { people.get(id)?.body.do(act, { laugh: 2.6, clap: 2.4, doubt: 3.2, chai: 5 }[act]); },
+    react(id, act) { people.get(id)?.body.do(act, { laugh: 2.6, clap: 2.4, doubt: 3.2, chai: 5, gasp: 2.6 }[act]); },
     // Screen positions, so the page can put bubbles over heads and name tags under them.
     over(id) { const head = headOf(id, at); return head ? screen(head.setY(head.y + 0.21)) : null; },
     face(id) {
@@ -265,6 +293,8 @@ export function createStage(canvas, { still = false } = {}) {
     },
     insets(top, bottom, left = 0) { insetTop = top; insetBottom = bottom; insetLeft = left; },
     set onFrame(fn) { onFrame = fn; },
+    set onStorm(fn) { onStorm = fn; },
+    get dark() { return clock() > lightsOutAt; },
     get speed() { return world.speed / CRUISE; },
     info: () => ({ ...renderer.info.render, quality, frame: slow, gpu: renderer.getContext().getParameter(renderer.getContext().RENDERER) }),
   };

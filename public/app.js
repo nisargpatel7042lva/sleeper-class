@@ -37,6 +37,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 import('./scene/index.js').then(({ createStage }) => {
   stage = createStage($('scene'), { still });
   stage.onFrame = place;
+  stage.onStorm = () => sound?.thunder();
   document.body.classList.add('has3d');
   if (state) { stage.enter(); render(); }
   measure();
@@ -125,6 +126,7 @@ const Audio = window.AudioContext || window.webkitAudioContext;
 let audioCtx = null;
 let sound = null;
 let playing = false;
+let stopClip = null; // ends the clip that is playing now
 let run = 0; // goes up when you leave, so an old clip cannot touch a new ride
 const queue = [];
 const lines = new Map();
@@ -170,7 +172,7 @@ async function playNext() {
     try { buffer = await audioCtx.decodeAudioData(Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)).buffer); } catch (err) { console.warn('Could not play a clip', err); }
   }
   if (mine !== run) return;
-  if (waitingFor === from) stopWaiting();
+  stopWaiting();
   const length = buffer ? buffer.duration * 1000 : readingTime(text);
   const entry = bubble(from, { text, original, lineId: id, kind: from === 'tte' ? 'tte' : '' });
   row?.classList.add('playing');
@@ -178,16 +180,19 @@ async function playNext() {
   const started = performance.now();
   const reveal = setInterval(() => sayProgress(entry, (performance.now() - started) / length), 90);
   await new Promise((done) => {
+    stopClip = done;
     if (!buffer) { stage?.speak(from, pretend(0.8)); return setTimeout(done, length); }
     const source = audioCtx.createBufferSource();
     source.buffer = buffer;
     source.connect(audioCtx.destination);
     stage?.speak(from, follow(source));
     source.onended = done;
+    stopClip = () => { source.stop(); done(); };
     source.start();
     // onended never fires if the phone suspends the audio, so do not wait for ever.
     setTimeout(done, length + 1500);
   });
+  stopClip = null;
   clearInterval(reveal);
   if (mine !== run) return;
   sayProgress(entry, 1);
@@ -195,7 +200,7 @@ async function playNext() {
   stage?.hush(from);
   playing = false;
   // Leave the words up for a moment if nobody else is about to speak.
-  setTimeout(() => { if (bubbles.get(from) === entry) { dropBubble(from); showLiar(); } }, queue.length ? 250 : 1600);
+  setTimeout(() => { if (bubbles.get(from) === entry) { dropBubble(from); showKiller(); } }, queue.length ? 250 : 1600);
   if (!queue.length) sound?.quiet(talk.wanted);
   playNext();
 }
@@ -209,6 +214,7 @@ function startWaiting(id) {
   waitingFor = id;
   bubble(id, { kind: 'dots' });
   stage?.speak(id, pretend(0.3));
+  waitTimer = setTimeout(stopWaiting, 9000);
 }
 function stopWaiting() {
   clearTimeout(waitTimer);
@@ -217,9 +223,9 @@ function stopWaiting() {
   stage?.hush(waitingFor);
   waitingFor = null;
 }
-function showLiar() {
-  const liar = state?.phase === 'reveal' && state.players.find((p) => p.liar);
-  if (liar && stage && !bubbles.has(liar.id)) bubble(liar.id, { kind: 'stamp', text: 'Jhootha!' });
+function showKiller() {
+  const killer = state?.phase === 'reveal' && state.players.find((p) => p.killer);
+  if (killer && stage && !bubbles.has(killer.id)) bubble(killer.id, { kind: 'stamp', text: 'Khooni!' });
 }
 
 // ---- voice in: hold to talk ----
@@ -338,7 +344,9 @@ function backToStart(message) {
   $('joinButton').disabled = false;
   $('log').replaceChildren();
   $('berths').replaceChildren();
-  toggleChat(false);
+  for (const name of Object.keys(openers)) toggleDrawer(name, false);
+  clearTimeout(screamTimer);
+  document.body.classList.remove('night');
   measure();
   if (message) joinProblem(message);
 }
@@ -356,11 +364,12 @@ function receive(msg) {
       break;
     case 'expired': backToStart('That ride has ended. Start a new one.'); break;
     case 'state':
-      if (state?.phase === 'lobby' && msg.phase === 'story') sound?.horn();
+      changePhase(state?.phase, msg.phase, msg);
       state = msg;
       clockSkew = msg.now - Date.now();
       render();
       break;
+    case 'thinking': if (msg.id) startWaiting(msg.id); else stopWaiting(); break;
     case 'floor':
       if (msg.ok) { talk.granted = true; break; }
       talk.granted = false;
@@ -378,6 +387,22 @@ function receive(msg) {
       else { joinProblem(msg.text); $('joinButton').disabled = false; leaving = true; ws.close(); }
       break;
   }
+}
+
+// The crime happens in the dark, a few seconds before the lights come back.
+let screamTimer = 0; let shockUntil = 0;
+function changePhase(from, to, msg) {
+  if (from === to) return;
+  clearTimeout(screamTimer);
+  // Old talk must not run on into the accusation or the reveal.
+  if (from && ['dark', 'vote', 'reveal'].includes(to)) { queue.length = 0; stopClip?.(); }
+  if (to === 'dark') {
+    sound?.horn();
+    ticks.clear();
+    screamTimer = setTimeout(() => sound?.scream(), Math.max(0, msg.endsAt - msg.now - 3000));
+  }
+  // Everybody looks at the berth first. The secret cards come after that.
+  if (to === 'crime' && from === 'dark') { sound?.sting(); shockUntil = Date.now() + 5000; screamTimer = setTimeout(render, 5050); }
 }
 
 // ---- drawing ----
@@ -439,12 +464,12 @@ function render() {
 
   $('rideCode').textContent = state.code;
   const tags = new Map([...$('berths').children].map((t) => [t.dataset.player, t]));
-  const note = (p) => (!p.online ? 'Away' : p.id === state.floorId ? 'Talking' : p.liar ? 'The liar' : phase === 'vote' && p.done ? 'Voted' : p.done ? 'Ready' : state.round ? `${p.score} ${p.score === 1 ? 'point' : 'points'}` : 'On board');
+  const note = (p) => (!p.online ? 'Away' : p.id === state.floorId ? 'Talking' : p.killer ? 'The murderer' : phase === 'vote' && p.done ? 'Voted' : p.done ? 'Ready' : ['dark', 'crime', 'alibi'].includes(phase) && !p.role ? 'Suspect' : p.role && phase !== 'reveal' ? p.role.replace(/[.।]$/, '') : state.round ? `${p.score} ${p.score === 1 ? 'point' : 'points'}` : 'On board');
   for (const p of players) {
     const tag = tags.get(p.id) ?? el('div', {}, el('b'), el('span'));
     tag.dataset.player = p.id;
-    tag.className = `berth${p.id === state.floorId ? ' talking' : ''}${p.online ? '' : ' away'}${p.liar ? ' liar' : ''}${state.voted === p.id && phase === 'vote' ? ' suspect' : ''}`;
-    tag.children[0].textContent = p.id === me.id ? 'You' : p.name;
+    tag.className = `berth${p.id === state.floorId ? ' talking' : ''}${p.online ? '' : ' away'}${p.killer ? ' killer' : ''}${state.voted === p.id && phase === 'vote' ? ' suspect' : ''}`;
+    tag.children[0].textContent = p.id === me.id ? 'You' : p.ai ? `${p.name} (AI)` : p.name;
     tag.children[1].textContent = `${p.langName} · ${note(p)}`;
     if (!tags.delete(p.id)) $('berths').append(tag);
   }
@@ -452,9 +477,9 @@ function render() {
   if (stage) {
     stage.enter();
     stage.seat(players.map((p) => ({ ...p, me: p.id === me.id })));
-    stage.setPhase(phase, { tellerId: state.tellerId, liarId: players.find((p) => p.liar)?.id, votes: Object.fromEntries(players.map((p) => [p.id, p.votedFor])) });
+    stage.setPhase(phase, { tellerId: state.tellerId, killerId: players.find((p) => p.killer)?.id, votes: Object.fromEntries(players.map((p) => [p.id, p.votedFor])), left: state.endsAt ? (state.endsAt - state.now) / 1000 : 0, clues: state.clues.length, weapon: state.weapon });
   }
-  if (phase !== 'reveal') { for (const [id, b] of bubbles) if (b.node.classList.contains('stamp')) dropBubble(id); } else if (!playing) showLiar();
+  if (phase !== 'reveal') { for (const [id, b] of bubbles) if (b.node.classList.contains('stamp')) dropBubble(id); } else if (!playing) showKiller();
   if (state.floorId && state.floorId !== me.id) startWaiting(state.floorId);
   else if (waitingFor) { clearTimeout(waitTimer); waitTimer = setTimeout(stopWaiting, 5000); }
 
@@ -467,58 +492,104 @@ function render() {
     actions.push(b);
   };
 
+  const { card, clues } = state;
+  let secret = null; // what the card in the panel shows
   if (phase === 'lobby') {
-    say('Waiting at the platform', missing ? `Send the ride code to your friends. ${missing} more ${missing === 1 ? 'person needs' : 'people need'} to board.` : 'Everyone tells a story, but one of you must lie. Find out who.');
+    say('Waiting at the platform', missing ? `A murder mystery for 3 or 4. Invite ${missing} more, or let AI passengers fill the empty berths.` : 'Tonight, one of you will commit a murder. The others must find out who.');
     action('Start the ride', () => send({ type: 'start' }), 'primary', missing > 0);
-  } else if (phase === 'story') {
+    if (missing) action('Add AI passengers', () => send({ type: 'fill' }));
+  } else if (phase === 'dark') {
+    say('The night train leaves', 'Get comfortable. Nothing ever happens on this train.');
+  } else if (phase === 'crime' && Date.now() < shockUntil) {
+    say('Murder!', `Victim: ${state.victim}`);
+  } else if (phase === 'crime') {
+    say(state.title, 'This is your secret card. Do not show it to anyone.');
+    secret = [card.killer ? 'You are the murderer' : 'You are innocent', `${card.role} ${card.motive}`, ...card.marks, ...card.saw];
+    action(state.ready ? 'Waiting for the others' : 'I have read it', () => send({ type: 'ready' }), 'primary', state.ready);
+  } else if (phase === 'alibi') {
     const mine = teller?.id === me.id;
-    say(mine ? 'Your turn to tell a story' : `Listen to ${teller?.name ?? 'the story'}`, mine ? 'Hold the button and tell it in your language. Two or three sentences is enough.' : 'Is it true? Remember the details for later.');
-    if (mine) action('My story is done', () => send({ type: 'doneStory' }), 'primary');
+    say(mine ? 'The TTE is questioning you' : `Listen to ${teller?.name ?? 'the answer'}`, mine ? 'Say who you are, how you knew the victim, and where you were in the dark.' : 'Does the story fit? You can question everyone soon.');
+    if (mine) {
+      secret = [card.killer ? 'You did it. Invent an alibi.' : 'You are innocent', `${card.role} ${card.motive}`];
+      action('That is my answer', () => send({ type: 'doneAlibi' }), 'primary');
+    }
   } else if (phase === 'questions') {
-    say('Jhootha kaun? Ask questions', 'Hold the button and ask anyone about their story.');
-    action(state.ready ? 'Waiting for the others' : 'I am ready to vote', () => send({ type: 'ready' }), 'primary', state.ready);
+    say(`Clue ${clues.length} of 3`, clues.at(-1));
+    secret = [card.saw.length > 1 ? 'You remember something else' : 'What you saw', card.saw.at(-1)];
+    action(state.ready ? 'Waiting for the others' : clues.length < 3 ? 'Next clue' : 'I am ready to accuse', () => send({ type: 'ready' }), 'primary', state.ready);
   } else if (phase === 'vote') {
-    say('Who is the liar?', state.voted ? 'You can still change your mind.' : stage ? 'Tap the passenger you suspect, or tap a name.' : 'Tap a name.');
+    say('Who is the murderer?', state.voted ? 'You can still change your mind.' : stage ? 'Tap the passenger you suspect, or tap a name.' : 'Tap a name.');
     for (const p of players) if (p.id !== me.id) action(p.name, () => send({ type: 'vote', target: p.id }), state.voted === p.id ? 'chosen' : '');
   } else if (phase === 'reveal') {
-    const liar = players.find((p) => p.liar);
-    const won = me.id === liar?.id
-      ? `You fooled ${players.filter((p) => p.votedFor && p.votedFor !== liar.id && p.id !== liar.id).length} of them.`
-      : !me.votedFor ? 'You did not vote.' : me.votedFor === liar?.id ? 'You got it right.' : `You blamed ${nameOf(me.votedFor)}.`;
-    say(me.id === liar?.id ? 'You were the liar' : `${liar?.name} was the liar`, won);
-    action('Play again', () => send({ type: 'start' }), 'primary', missing > 0);
+    const killer = players.find((p) => p.killer);
+    const won = me.id === killer?.id
+      ? `You fooled ${players.filter((p) => p.votedFor && p.votedFor !== killer.id && p.id !== killer.id).length} of them.`
+      : !me.votedFor ? 'You did not vote.' : me.votedFor === killer?.id ? 'You solved the case.' : `You blamed ${nameOf(me.votedFor)}.`;
+    say(me.id === killer?.id ? 'You were the murderer' : `${killer?.name} was the murderer`, won);
+    action('Next case', () => send({ type: 'start' }), 'primary', missing > 0);
   }
   const focused = document.activeElement?.dataset?.key;
   $('actions').replaceChildren(...actions);
   if (focused) actions.find((b) => b.dataset.key === focused)?.focus();
 
-  const card = $('card');
-  card.hidden = !state.card || !['story', 'questions'].includes(phase);
-  if (!card.hidden) {
-    const { lie } = state.card;
-    const heading = phase === 'questions' ? (lie ? 'You are the liar. Your made-up story was about:' : 'Your true story was about:')
-      : teller?.id === me.id ? (lie ? 'You are the liar. Make up a story about:' : 'Tell a true story about:')
-        : lie ? 'You are the liar. Your made-up story will be about:' : 'Your true story will be about:';
-    card.className = `card${lie ? ' lie' : ''}`;
-    card.replaceChildren(
-      el('strong', { textContent: heading }),
-      el('span', { textContent: state.card.topic }));
+  $('card').hidden = !secret;
+  if (secret) {
+    $('card').className = `card${card.killer ? ' killer' : ''}`;
+    $('card').replaceChildren(el('strong', { textContent: secret[0] }), ...secret.slice(1).map((text) => el('span', { textContent: text })));
   }
+  document.body.classList.toggle('night', phase === 'dark');
+  drawNotebook();
 
   const floorTaken = state.floorId && state.floorId !== me.id;
-  const allowed = phase === 'story' ? teller?.id === me.id : phase !== 'vote';
+  const allowed = phase === 'alibi' ? teller?.id === me.id : !['vote', 'dark', 'crime'].includes(phase);
   button.disabled = !talk.wanted && (!allowed || Boolean(floorTaken));
   $('typed').disabled = !allowed;
   if (!talk.wanted) {
     button.classList.remove('live');
-    button.textContent = floorTaken ? `${nameOf(state.floorId)} is talking` : phase === 'story' && !allowed ? 'Listen to the story' : phase === 'vote' ? 'Vote now' : 'Hold to talk';
+    button.textContent = floorTaken ? `${nameOf(state.floorId)} is talking` : phase === 'alibi' && !allowed ? `Listen to ${teller?.name ?? 'the answer'}` : phase === 'vote' ? 'Accuse somebody' : phase === 'crime' ? (secret ? 'Read your card' : 'Nobody move') : phase === 'dark' ? 'Good night' : 'Hold to talk';
   }
   measure();
 }
 
+// ---- the notebook: clues, a grid to tick, and your own secrets ----
+
+const ticks = new Set(); // only on this device
+function drawNotebook() {
+  const { card, clues, players, you, phase } = state;
+  const ready = Boolean(card);
+  $('openNotes').hidden = !ready;
+  if (!ready) return toggleDrawer('notes', false);
+  const focused = document.activeElement?.dataset?.tick;
+  const parts = [el('h3', { textContent: state.title }), el('p', { textContent: `Victim: ${state.victim}` })];
+  parts.push(el('h3', { textContent: 'Clues' }));
+  parts.push(clues.length ? el('ol', {}, ...clues.map((c) => el('li', { textContent: c }))) : el('p', { textContent: 'The TTE is still looking.' }));
+  if (clues.length) {
+    const row = (p) => {
+      const cells = clues.map((_, i) => {
+        const key = `${p.id}:${i}`;
+        const b = el('button', { type: 'button', textContent: ticks.has(key) ? '✓' : '' });
+        b.dataset.tick = key;
+        b.setAttribute('aria-pressed', String(ticks.has(key)));
+        b.setAttribute('aria-label', `${p.name} matches clue ${i + 1}`);
+        b.onclick = () => { if (!ticks.delete(key)) ticks.add(key); drawNotebook(); };
+        return el('td', {}, b);
+      });
+      return el('tr', {}, el('th', { scope: 'row', textContent: p.name }), ...cells);
+    };
+    const head = el('tr', {}, el('th', { scope: 'col', textContent: 'Who matches?' }), ...clues.map((_, i) => el('th', { scope: 'col', textContent: String(i + 1) })));
+    parts.push(el('table', {}, el('thead', {}, head), el('tbody', {}, ...players.filter((p) => p.id !== you).map(row))));
+    parts.push(el('p', { className: 'hint', textContent: 'The murderer matches all three. An innocent person matches only one.' }));
+  }
+  parts.push(el('h3', { textContent: 'What you saw' }), el('ul', {}, ...card.saw.map((text) => el('li', { textContent: text }))));
+  parts.push(el('h3', { textContent: phase === 'reveal' ? 'Your card' : 'Your secret card' }), el('p', { textContent: `${card.killer ? 'You are the murderer. ' : 'You are innocent. '}${card.role} ${card.motive}` }), el('ul', {}, ...card.marks.map((text) => el('li', { textContent: text }))));
+  $('notesBody').replaceChildren(...parts);
+  if (focused) $('notesBody').querySelector(`[data-tick="${focused}"]`)?.focus();
+}
+
 setInterval(() => {
   const left = state?.endsAt ? Math.max(0, Math.ceil((state.endsAt - Date.now() - clockSkew) / 1000)) : null;
-  $('clock').textContent = left == null ? '' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  if (state?.phase === 'dark' && stage?.dark && $('phaseTitle').textContent !== 'The lights are out!') { $('phaseTitle').textContent = 'The lights are out!'; $('phaseText').textContent = 'What was that noise?'; }
+  $('clock').textContent = left == null || state.phase === 'dark' ? '' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 }, 250);
 
 // ---- buttons ----
@@ -544,7 +615,7 @@ $('leave').onclick = () => { send({ type: 'leave' }); history.replaceState(null,
 $('share').onclick = async () => {
   const url = `${location.origin}/?ride=${state.code}`;
   try {
-    if (navigator.share) await navigator.share({ title: 'Sleeper Class', text: `Join my train ride. Code: ${state.code}`, url });
+    if (navigator.share) await navigator.share({ title: 'Sleeper Class', text: `There will be a murder on this train. Join my ride. Code: ${state.code}`, url });
     else { await navigator.clipboard.writeText(url); status('Invite link copied.'); }
   } catch (err) { if (err.name !== 'AbortError') status(`Share this link: ${url}`); }
 };
@@ -554,13 +625,17 @@ $('overlay').addEventListener('click', (e) => {
   const target = stage?.pick(e.clientX, e.clientY);
   if (target && target !== state.you) send({ type: 'vote', target });
 });
-function toggleChat(open) {
-  $('chat').classList.toggle('open', open);
-  $('openChat').setAttribute('aria-expanded', String(open));
-  if (open) $('log').scrollTop = $('log').scrollHeight;
+const openers = { chat: 'openChat', notes: 'openNotes' };
+function toggleDrawer(name, open) {
+  // One drawer at a time.
+  if (open) for (const other of Object.keys(openers)) if (other !== name) toggleDrawer(other, false);
+  $(name).classList.toggle('open', open);
+  $(openers[name]).setAttribute('aria-expanded', String(open));
+  if (open && name === 'chat') $('log').scrollTop = $('log').scrollHeight;
 }
-$('openChat').onclick = () => toggleChat(!$('chat').classList.contains('open'));
-$('closeChat').onclick = () => toggleChat(false);
+for (const [name, opener] of Object.entries(openers)) $(opener).onclick = () => toggleDrawer(name, !$(name).classList.contains('open'));
+$('closeChat').onclick = () => toggleDrawer('chat', false);
+$('closeNotes').onclick = () => toggleDrawer('notes', false);
 $('openType').onclick = () => {
   const open = $('typeForm').hidden;
   $('typeForm').hidden = !open;

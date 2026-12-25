@@ -530,8 +530,8 @@ export class Person {
     const heard = this.level ? this.level() : null;
     const loud = heard?.loud ?? 0;
     this.talk = ease(this.talk, this.level ? 1 : 0, 5, dt);
-    this.open = ease(this.open, this.act === 'laugh' ? 0.55 + 0.35 * Math.abs(Math.sin(t * 13)) : loud, 26, dt);
-    this.round = ease(this.round, heard?.round ?? 0, 14, dt);
+    this.open = ease(this.open, this.act === 'laugh' ? 0.55 + 0.35 * Math.abs(Math.sin(t * 13)) : this.act === 'gasp' ? 0.75 : loud, 26, dt);
+    this.round = ease(this.round, this.act === 'gasp' ? 0.9 : heard?.round ?? 0, 14, dt);
 
     // Face
     const act = this.act;
@@ -542,7 +542,7 @@ export class Person {
     if (this.blinkIn < 0) { this.blink = 1; this.blinkIn = 1.6 + Math.random() * 3.6; }
     this.blink = Math.max(0, this.blink - dt * 7);
     const closed = Math.max(Math.sin(this.blink * Math.PI), act === 'laugh' ? 0.72 : 0, this.mood === 'caught' ? 0.25 : 0);
-    const browGoal = act === 'doubt' ? 1 : this.talk * (0.25 + 0.5 * Math.sin(t * 1.7) * Math.sin(t * 0.9)) + (act === 'laugh' ? 0.4 : 0);
+    const browGoal = act === 'gasp' ? 1.9 : act === 'doubt' ? 1 : this.talk * (0.25 + 0.5 * Math.sin(t * 1.7) * Math.sin(t * 0.9)) + (act === 'laugh' ? 0.4 : 0);
     this.brow = ease(this.brow, browGoal, 8, dt);
     this.brows[0].position.y = 0.048 + this.brow * (act === 'doubt' ? -0.004 : 0.007);
     this.brows[1].position.y = 0.048 + this.brow * (act === 'doubt' ? 0.013 : 0.007);
@@ -564,7 +564,7 @@ export class Person {
     }
 
     // Body
-    this.lean = ease(this.lean, this.level ? 0.13 : act === 'laugh' ? 0.1 + 0.05 * Math.sin(t * 13) : act === 'doubt' ? 0.12 : 0.015, 3.5, dt);
+    this.lean = ease(this.lean, this.level ? 0.13 : act === 'laugh' ? 0.1 + 0.05 * Math.sin(t * 13) : act === 'doubt' ? 0.12 : act === 'gasp' ? -0.1 : 0.015, act === 'gasp' ? 9 : 3.5, dt);
     this.twist = ease(this.twist, yaw * 0.14, 2.5, dt);
     this.torso.rotation.set(this.standing ? this.lean * 0.5 : this.lean, this.twist, sway.roll * 1.2 + 0.012 * Math.sin(t * 1.1));
     const breath = 1 + 0.008 * Math.sin(t * 1.9);
@@ -589,6 +589,7 @@ export class Person {
     }
     if (act === 'clap') { const gap = 0.02 + 0.075 * Math.abs(Math.sin(t * 15)); r = [-gap, 0.32, 0.33]; l = [gap, 0.32, 0.33]; speed = 30; }
     if (act === 'laugh') { r = [-0.05, 0.16, 0.2]; l = this.standing ? l : [0.13, 0.14, 0.3]; }
+    if (act === 'gasp') { r = [-0.1, 0.4, 0.2]; l = this.standing ? l : [0.1, 0.4, 0.2]; speed = 14; }
     if (act === 'doubt') { r = [-0.035, 0.52, 0.17]; speed = 9; }
     if (act === 'chai') { const sip = smooth(0.2, 0.9, Math.sin(this.actLeft * 1.5)); r = [mix(-0.12, -0.05, sip), mix(0.28, 0.5, sip), mix(0.3, 0.2, sip)]; speed = 6; }
     if (this.pointing && !act) {
