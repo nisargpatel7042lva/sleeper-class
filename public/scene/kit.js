@@ -1,6 +1,74 @@
 // Small helpers shared by the train, the scenery and the passengers.
 import * as THREE from '/vendor/three.module.js';
+import { GLTFLoader } from '/vendor/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from '/vendor/addons/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from '/vendor/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from '/vendor/addons/geometries/RoundedBoxGeometry.js';
 export { THREE };
+
+export const isPhone = matchMedia('(pointer: coarse)').matches;
+const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const files = new Map();
+// Loads a ready-made model once, however often it is used.
+export function model(path) {
+  if (!files.has(path)) files.set(path, gltf.loadAsync(`/models/${path}.glb`));
+  return files.get(path);
+}
+
+const textures = new THREE.TextureLoader();
+const texture = (name, color) => {
+  const t = textures.load(`/models/surfaces/${name}.webp`);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = isPhone ? 2 : 8;
+  if (color) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+};
+// A photographed surface. `color` tints it, `photo: false` keeps only its bumps and shine.
+export function surface(name, { color = '#ffffff', photo = true, rough = 1, metal = 1, bump = 1 } = {}) {
+  const arm = texture(`${name}_arm`);
+  return new THREE.MeshStandardMaterial({ color, map: photo ? texture(`${name}_Diffuse`, true) : null, normalMap: texture(`${name}_nor_gl`), normalScale: new THREE.Vector2(bump, bump), roughnessMap: arm, metalnessMap: arm, roughness: rough, metalness: metal });
+}
+
+// Collects boxes and joins everything that shares a material into one mesh.
+export class Builder {
+  constructor() { this.parts = new Map(); }
+  add(material, geometry, x = 0, y = 0, z = 0, turn) {
+    const g = geometry.index ? geometry.toNonIndexed() : geometry;
+    if (turn) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(turn));
+    g.translate(x, y, z);
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!this.parts.has(material)) this.parts.set(material, []);
+    this.parts.get(material).push(g);
+  }
+  // `tile` is how many metres one repeat of the picture covers.
+  box(material, w, h, d, x, y, z, { tile = 1, round = 0, turn } = {}) {
+    let g = round ? new RoundedBoxGeometry(w, h, d, Math.max(w, h, d) > 0.5 && !isPhone ? 3 : 1, Math.min(round, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d);
+    if (g.index) g = g.toNonIndexed();
+    const { position: p, normal: n, uv } = g.attributes;
+    for (let i = 0; i < p.count; i++) {
+      const [ax, ay, az] = [Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i))];
+      if (ay >= ax && ay >= az) uv.setXY(i, (p.getX(i) + x) / tile, (p.getZ(i) + z) / tile);
+      else if (ax >= az) uv.setXY(i, (p.getZ(i) + z) / tile, (p.getY(i) + y) / tile);
+      else uv.setXY(i, (p.getX(i) + x) / tile, (p.getY(i) + y) / tile);
+    }
+    this.add(material, g, x, y, z, turn);
+  }
+  rod(material, from, to, r, sides = isPhone ? 5 : r > 0.012 ? 10 : 6) {
+    const length = from.distanceTo(to);
+    const g = new THREE.CylinderGeometry(r, r, length, sides, 1, r < 0.012).toNonIndexed();
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, to.clone().sub(from).normalize()));
+    const mid = from.clone().add(to).multiplyScalar(0.5);
+    this.add(material, g, mid.x, mid.y, mid.z);
+  }
+  build(group) {
+    for (const [material, list] of this.parts) {
+      const m = new THREE.Mesh(mergeGeometries(list), material);
+      m.castShadow = !material.transparent && !material.isMeshBasicMaterial; m.receiveShadow = true;
+      m.name = material.name; group.add(m);
+    }
+    this.parts.clear();
+    return group;
+  }
+}
 
 const UP = new THREE.Vector3(0, 1, 0);
 export const v = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -41,15 +109,16 @@ export function mesh(geometry, material, x = 0, y = 0, z = 0) {
   return m;
 }
 export const box = (w, h, d, color, x, y, z) => mesh(new THREE.BoxGeometry(w, h, d), color, x, y, z);
-export const ball = (rx, ry, rz, color, x, y, z, detail = 18) => mesh(new THREE.SphereGeometry(1, detail, Math.ceil(detail * 0.7)).scale(rx, ry, rz), color, x, y, z);
+export const ball = (rx, ry, rz, color, x, y, z, detail = 18) => mesh(new THREE.SphereGeometry(1, Math.min(detail, isPhone ? 7 : 12), Math.ceil(Math.min(detail, isPhone ? 7 : 12) * 0.7)).scale(rx, ry, rz), color, x, y, z);
 export const tube = (r, h, color, x, y, z, sides = 12) => mesh(new THREE.CylinderGeometry(r, r, h, sides), color, x, y, z);
 
 // A rounded limb of length `length`, starting at the origin and going up.
 export function limbShape(ra, rb, length, sides = 14) {
   const points = [];
-  for (let i = 0; i <= 5; i++) { const a = (i / 5) * Math.PI / 2; points.push(new THREE.Vector2(Math.max(1e-4, Math.sin(a) * ra), -Math.cos(a) * ra)); }
-  for (let i = 0; i <= 5; i++) { const a = (i / 5) * Math.PI / 2; points.push(new THREE.Vector2(Math.max(1e-4, Math.cos(a) * rb), length + Math.sin(a) * rb)); }
-  return new THREE.LatheGeometry(points, sides);
+  const n = isPhone ? 1 : 2;
+  for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI / 2; points.push(new THREE.Vector2(Math.max(1e-4, Math.sin(a) * ra), -Math.cos(a) * ra)); }
+  for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI / 2; points.push(new THREE.Vector2(Math.max(1e-4, Math.cos(a) * rb), length + Math.sin(a) * rb)); }
+  return new THREE.LatheGeometry(points, isPhone ? Math.min(sides, 5) : sides);
 }
 export function limb(from, to, ra, rb, color, sides) {
   const m = mesh(limbShape(ra, rb, from.distanceTo(to), sides), color);

@@ -3,27 +3,46 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#17375e">
+  <meta name="theme-color" content="#0f2a24">
   <title>Sleeper Class</title>
-  <meta name="description" content="A murder mystery on a night train across India. Everyone speaks their own language.">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚆</text></svg>">
+  <meta name="description" content="A murder on an Indian night train. Walk the coach, question the passengers in your own language, and name the murderer before the next station.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔎</text></svg>">
+  <link rel="preload" href="/fonts/rozha-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <link rel="modulepreload" href="/scene/index.js">
   <link rel="modulepreload" href="/vendor/three.module.js">
   <link rel="modulepreload" href="/vendor/three.core.js">
 </head>
-<body>
+<body class="at-join">
+  <svg hidden><symbol id="i-book-open" viewBox="0 0 24 24"> <path d="M12 5v16" /> <path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z" /> </symbol>
+<symbol id="i-volume-2" viewBox="0 0 24 24"> <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /> <path d="M19.364 18.364a9 9 0 0 0 0-12.728" /> </symbol>
+<symbol id="i-volume-x" viewBox="0 0 24 24"> <path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z" /> <path d="m16.5 14.5 5-5" /> <path d="m16.5 9.5 5 5" /> </symbol>
+<symbol id="i-log-out" viewBox="0 0 24 24"> <path d="m16 17 5-5-5-5" /> <path d="M21 12H9" /> <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /> </symbol>
+<symbol id="i-mic" viewBox="0 0 24 24"> <path d="M12 19v3" /> <path d="M19 10v2a7 7 0 0 1-14 0v-2" /> <rect x="9" y="2" width="6" height="13" rx="3" /> </symbol>
+<symbol id="i-send" viewBox="0 0 24 24"> <path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z" /> <path d="M20.7 3.3 9.34 14.66" /> </symbol>
+<symbol id="i-x" viewBox="0 0 24 24"> <path d="M18 6 6 18" /> <path d="m6 6 12 12" /> </symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24"> <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /> <circle cx="12" cy="10" r="3" /> </symbol>
+<symbol id="i-footprints" viewBox="0 0 24 24"> <path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0" /> <path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0" /> <path d="M16 17h4" /> <path d="M4 13h4" /> </symbol>
+<symbol id="i-message-circle" viewBox="0 0 24 24"> <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" /> </symbol>
+<symbol id="i-search" viewBox="0 0 24 24"> <path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" /> </symbol>
+<symbol id="i-user-plus" viewBox="0 0 24 24"> <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <circle cx="9" cy="7" r="4" /> <line x1="19" x2="19" y1="8" y2="14" /> <line x1="22" x2="16" y1="11" y2="11" /> </symbol>
+<symbol id="i-lightbulb" viewBox="0 0 24 24"> <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /> <path d="M9 18h6" /> <path d="M10 22h4" /> </symbol>
+<symbol id="i-check" viewBox="0 0 24 24"> <path d="M20 6 9 17l-5-5" /> </symbol>
+<symbol id="i-circle-help" viewBox="0 0 24 24"> <circle cx="12" cy="12" r="10" /> <path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5" /> <path d="M12 17h.01" /> </symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24"> <path d="M5 12h14" /> <path d="m12 5 7 7-7 7" /> </symbol>
+<symbol id="i-quote" viewBox="0 0 24 24"> <path d="M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" /> <path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" /> </symbol>
+<symbol id="i-gavel" viewBox="0 0 24 24"> <path d="m14 13-8.381 8.38a1 1 0 0 1-3.001-3l8.384-8.381" /> <path d="m16 16 6-6" /> <path d="m21.5 10.5-8-8" /> <path d="m8 8 6-6" /> <path d="m8.5 7.5 8 8" /> </symbol>
+<symbol id="i-hand" viewBox="0 0 24 24"> <path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2" /> <path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2" /> <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8" /> <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" /> </symbol>
+</svg>
   <canvas id="scene" aria-hidden="true"></canvas>
+  <div id="loading" class="loading" role="status">The train is pulling in…</div>
 
   <main id="join" class="join">
-    <div class="join-head">
-      <h1>Sleeper Class</h1>
-      <p class="lead">A murder on the night train. Everyone speaks their own language. One of you did it.</p>
-    </div>
+    <h1>Sleeper<br>Class</h1>
+    <p class="lead">Somebody on this train is a murderer. You have until the next station to find out who.</p>
     <form id="joinForm" class="ticket">
-      <label>Your name
-        <input id="name" maxlength="20" autocomplete="given-name" required>
-      </label>
+      <div class="ticket-head"><span>Detective’s pass</span><span>Coach S7</span></div>
+      <label>Your name <input id="name" maxlength="20" autocomplete="given-name" required></label>
       <label>You speak
         <select id="lang" required>
           <option value="hi-IN">हिन्दी · Hindi</option>
@@ -40,67 +59,67 @@
         </select>
       </label>
       <fieldset>
-        <legend>Your passenger and the voice others hear</legend>
-        <label class="radio"><input type="radio" name="voice" value="female" checked> Female</label>
-        <label class="radio"><input type="radio" name="voice" value="male"> Male</label>
+        <legend>Your detective</legend>
+        <label class="choice"><input type="radio" name="voice" value="female" checked><span>Woman</span></label>
+        <label class="choice"><input type="radio" name="voice" value="male"><span>Man</span></label>
       </fieldset>
-      <label>Ride code
-        <input id="code" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-describedby="codeHelp">
-        <small id="codeHelp">Leave it empty to start a new ride.</small>
-      </label>
+      <label>A friend’s ride code <input id="code" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Leave empty to ride alone or invite others"></label>
+      <p id="joinProblem" class="problem" role="alert" hidden></p>
       <button class="primary" id="joinButton">Board the train</button>
-      <p class="fine">Your speech goes to Sarvam AI to be translated. Others hear a computer voice, never your recording. This game does not save either.</p>
+      <p class="fine">The passengers are played by AI. Your speech goes to Sarvam AI to be understood and translated. This game does not save it.</p>
     </form>
   </main>
 
-  <main id="ride" class="ride" hidden>
-    <div id="overlay" class="overlay" aria-hidden="true"></div>
-    <section id="berths" class="berths" aria-label="Passengers"></section>
-
-    <div id="top" class="top">
-      <header>
-        <div class="code"><span>Ride</span> <strong id="rideCode"></strong></div>
-        <button id="share" type="button">Invite</button>
-        <button id="mute" type="button" aria-pressed="false">Mute train</button>
-        <button id="leave" type="button">Leave</button>
-      </header>
-      <section id="stage" class="stage">
-        <div class="stage-top"><h2 id="phaseTitle"></h2><span id="clock" role="timer"></span></div>
-        <p id="phaseText"></p>
-        <div id="card" class="card" hidden></div>
-        <div id="actions" class="actions"></div>
+  <main id="ride" hidden>
+    <header class="top">
+      <section id="line" class="line" aria-label="Time to the next station">
+        <p class="line-text"><span id="lineLabel"></span> <strong id="clock" role="timer"></strong></p>
+        <div class="track"><i id="trackDone"></i><b id="trackTrain"></b></div>
       </section>
-    </div>
+      <nav class="tools">
+        <button id="openBook" class="tool" type="button" hidden><svg><use href="#i-book-open"/></svg><span>Notebook</span><em id="bookCount" hidden></em></button>
+        <button id="invite" class="tool" type="button"><svg><use href="#i-user-plus"/></svg><span id="rideCode"></span></button>
+        <button id="mute" class="tool icon" type="button"></button>
+        <button id="leave" class="tool icon" type="button" aria-label="Leave the train"><svg><use href="#i-log-out"/></svg></button>
+      </nav>
+    </header>
 
-    <aside id="chat" class="chat" aria-label="Conversation">
-      <div class="chat-top"><h2>Conversation</h2><button id="closeChat" type="button">Close</button></div>
-      <section id="log" class="log" aria-live="polite"></section>
-    </aside>
+    <section id="lead" class="leadcard" aria-live="polite" hidden></section>
+    <ul id="crew" class="crew" aria-label="Detectives"></ul>
+    <button id="prompt" class="prompt" type="button" hidden></button>
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+    <div id="speech" class="speech" aria-live="polite"></div>
 
-    <aside id="notes" class="chat notes" aria-label="Clues and secrets">
-      <div class="chat-top"><h2>Clues and secrets</h2><button id="closeNotes" type="button">Close</button></div>
-      <section id="notesBody" class="notes-body"></section>
-    </aside>
-
-    <footer id="bottom">
-      <p id="status" class="status" role="status"></p>
-      <div class="reactions" aria-label="React">
-        <button type="button" data-react="😂" aria-label="Laugh">😂</button>
-        <button type="button" data-react="👏" aria-label="Clap">👏</button>
-        <button type="button" data-react="🤨" aria-label="Doubt it">🤨</button>
-        <button type="button" data-react="☕" aria-label="Drink chai">☕</button>
-      </div>
-      <button id="talk" class="talk" type="button">Hold to talk</button>
-      <div class="tools">
-        <button id="openType" type="button" aria-expanded="false" aria-controls="typeForm">Type</button>
-        <button id="openChat" type="button" aria-expanded="false" aria-controls="chat">Chat</button>
-        <button id="openNotes" type="button" aria-expanded="false" aria-controls="notes" hidden>Clues</button>
-      </div>
-      <form id="typeForm" class="type" hidden>
-        <input id="typed" maxlength="500" aria-label="Type a message" placeholder="Type in your language">
-        <button>Send</button>
-      </form>
+    <footer id="foot" class="foot">
+      <div id="stick" class="stick" aria-hidden="true"><i></i></div>
+      <div id="plan" class="plan" role="group" aria-label="Walk to a part of the coach"></div>
+      <button id="talk" class="talk" type="button"><svg><use href="#i-mic"/></svg><span></span></button>
     </footer>
+    <p id="status" class="status" role="status"></p>
+
+    <section id="chat" class="chat" role="dialog" aria-labelledby="chatName" hidden>
+      <div class="chat-head"><div><h2 id="chatName"></h2><p id="chatRole"></p></div><button id="closeChat" class="close" type="button" aria-label="Stop talking"><svg><use href="#i-x"/></svg></button></div>
+      <div id="chatLog" class="chat-log" aria-live="polite"></div>
+      <div id="questions" class="questions"></div>
+      <form id="askForm" class="ask">
+        <button id="askTalk" class="mic" type="button" aria-label="Hold to ask with your voice"><svg><use href="#i-mic"/></svg></button>
+        <input id="askText" maxlength="300" autocomplete="off" aria-label="Your question" placeholder="Hold the mic, or type any question">
+        <button class="mic send" aria-label="Ask"><svg><use href="#i-send"/></svg></button>
+      </form>
+    </section>
+
+    <section id="book" class="book" role="dialog" aria-label="Notebook" hidden>
+      <div class="book-tabs" role="tablist">
+        <button role="tab" type="button" data-tab="people">Suspects</button>
+        <button role="tab" type="button" data-tab="clues">Clue cards</button>
+        <button role="tab" type="button" data-tab="story">The case</button>
+        <button id="closeBook" class="close" type="button" aria-label="Close the notebook"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <div id="page" class="page" role="tabpanel"></div>
+    </section>
+
+    <section id="veil" class="veil" hidden></section>
+    <section id="found" class="found" role="dialog" aria-label="Clue card" hidden></section>
   </main>
   <script type="module" src="/app.js"></script>
 </body>

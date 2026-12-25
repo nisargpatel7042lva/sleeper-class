@@ -1,7 +1,9 @@
 import { createServer } from 'node:http';
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
+import { createReadStream, readdirSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { WebSocketServer } from 'ws';
@@ -9,15 +11,22 @@ import { LANGUAGES } from './languages.js';
 import { Room } from './room.js';
 
 const PUBLIC = new URL('../public/', import.meta.url);
-const THREE = new URL('../node_modules/three/build/', import.meta.url);
-const JS = 'text/javascript; charset=utf-8';
+const THREE = new URL('../node_modules/three/', import.meta.url);
+const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', glb: 'model/gltf-binary', webp: 'image/webp', woff2: 'font/woff2' };
+const BIG = new Set(['glb', 'webp', 'woff2']); // already compressed, so sent straight from the disk
 // Only these files are ever served.
-const FILES = {
-  '/': [new URL('index.html', PUBLIC), 'text/html; charset=utf-8'],
-  '/style.css': [new URL('style.css', PUBLIC), 'text/css; charset=utf-8'],
-  ...Object.fromEntries(['app.js', 'sound.js', 'scene/index.js', 'scene/kit.js', 'scene/people.js', 'scene/coach.js', 'scene/world.js'].map((f) => [`/${f}`, [new URL(f, PUBLIC), JS]])),
-  ...Object.fromEntries(['three.module.js', 'three.core.js'].map((f) => [`/vendor/${f}`, [new URL(f, THREE), JS]])),
-};
+const FILES = { '/': [new URL('index.html', PUBLIC), 'html'] };
+for (const entry of readdirSync(PUBLIC, { recursive: true, withFileTypes: true })) {
+  const type = entry.name.split('.').at(-1);
+  if (!entry.isFile() || !TYPES[type] || type === 'html') continue;
+  const path = relative(fileURLToPath(PUBLIC), join(entry.parentPath, entry.name)).replaceAll('\\', '/');
+  FILES[`/${path}`] = [new URL(path, PUBLIC), type];
+}
+for (const f of ['three.module.js', 'three.core.js']) FILES[`/vendor/${f}`] = [new URL(`build/${f}`, THREE), 'js'];
+for (const f of ['loaders/GLTFLoader', 'utils/BufferGeometryUtils', 'utils/SkeletonUtils', 'libs/meshopt_decoder.module', 'geometries/RoundedBoxGeometry',
+  ...['EffectComposer', 'Pass', 'ShaderPass', 'MaskPass', 'OutputPass'].map((n) => `postprocessing/${n}`),
+  ...['CopyShader', 'OutputShader'].map((n) => `shaders/${n}`)]) FILES[`/vendor/addons/${f}.js`] = [new URL(`examples/jsm/${f}.js`, THREE), 'js'];
+FILES['/vendor/n8ao.js'] = [new URL('../node_modules/n8ao/dist/N8AO.js', import.meta.url), 'js'];
 const zip = promisify(gzip);
 const ready = new Map();
 // Compresses each file once, and again only if it changes on disk.
@@ -25,7 +34,9 @@ async function load(url) {
   const { mtimeMs } = await stat(url);
   const kept = ready.get(url.href);
   if (kept?.mtimeMs === mtimeMs) return kept;
-  const body = await readFile(url);
+  let body = await readFile(url);
+  // The three.js add-ons import 'three' by name. Browsers need the address.
+  if (/\/(examples\/jsm|n8ao)\//.test(url.pathname)) body = Buffer.from(body.toString().replace(/from ?(['"])three\1/g, "from '/vendor/three.module.js'").replace(/from ?(['"])three\/examples\/jsm\//g, 'from $1/vendor/addons/').replace('from "postprocessing"', 'from "/vendor/addons/postprocessing/Pass.js"'));
   const file = { mtimeMs, body, zipped: await zip(body), tag: `"${createHash('sha256').update(body).digest('base64url').slice(0, 20)}"` };
   ready.set(url.href, file);
   return file;
@@ -34,7 +45,7 @@ const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const MAX_ROOMS = 200;
 const MAX_AUDIO = 2_000_000;
 
-export function createApp({ sarvam, timing, maxPerDay = 400, log = () => {} }) {
+export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {} }) {
   const rooms = new Map();
   let day = '';
   let used = 0;
@@ -50,11 +61,20 @@ export function createApp({ sarvam, timing, maxPerDay = 400, log = () => {} }) {
     const file = FILES[path];
     if (req.method !== 'GET' || !file) { res.statusCode = 404; return res.end('Not found'); }
     try {
+      res.setHeader('Content-Type', TYPES[file[1]]);
+      if (BIG.has(file[1])) {
+        const { size, mtimeMs } = await stat(file[0]);
+        const tag = `"${size.toString(36)}-${Math.round(mtimeMs).toString(36)}"`;
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('ETag', tag);
+        if (req.headers['if-none-match'] === tag) { res.statusCode = 304; return res.end(); }
+        res.setHeader('Content-Length', size);
+        return createReadStream(file[0]).on('error', () => res.destroy()).pipe(res);
+      }
       const { body, zipped, tag } = await load(file[0]);
-      res.setHeader('Content-Type', file[1]);
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; frame-ancestors 'none'");
+      res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ws: wss: blob: data:; img-src 'self' data: blob:; frame-ancestors 'none'");
       res.setHeader('ETag', tag);
       res.setHeader('Vary', 'Accept-Encoding');
       if (req.headers['if-none-match'] === tag) { res.statusCode = 304; return res.end(); }
@@ -82,8 +102,8 @@ export function createApp({ sarvam, timing, maxPerDay = 400, log = () => {} }) {
   wss.on('connection', (ws) => {
     let room = null;
     let player = null;
-    let mime = 'audio/webm';
-    let allowance = 40;
+    let voice = { mime: 'audio/webm', to: null }; // announced just before the recording arrives
+    let allowance = 60;
     let refilled = Date.now();
     ws.alive = true;
     ws.on('pong', () => { ws.alive = true; });
@@ -93,26 +113,23 @@ export function createApp({ sarvam, timing, maxPerDay = 400, log = () => {} }) {
     const problem = (text) => send({ type: 'problem', text });
     const joined = () => send({ type: 'joined', code: room.code, token: player.token, you: player.id });
 
-    async function talk(input) {
-      const result = await room.say(player, input);
+    async function talk(input, to) {
+      const result = await (to ? room.ask(player, to, input) : room.say(player, input));
       if (result.error) problem(result.error);
       send({ type: 'sent' });
     }
 
     ws.on('message', (data, isBinary) => {
-      // Each connection may send 40 messages at once, refilled at 5 a second.
+      // Each connection may send 60 messages at once, refilled at 20 a second. Walking alone sends 8.
       const now = Date.now();
-      allowance = Math.min(40, allowance + (now - refilled) / 200);
+      allowance = Math.min(60, allowance + (now - refilled) / 50);
       refilled = now;
       if (allowance < 1) return;
       allowance -= 1;
 
       if (isBinary) {
         if (!player) return;
-        const held = room.floor?.playerId === player.id;
-        room.releaseFloor(player);
-        if (!held) { problem('That was longer than 28 seconds, or someone else was talking. Try again.'); return send({ type: 'sent' }); }
-        talk({ audio: data, mime });
+        talk({ audio: data, mime: voice.mime }, voice.to);
         return;
       }
       let msg;
@@ -143,21 +160,21 @@ export function createApp({ sarvam, timing, maxPerDay = 400, log = () => {} }) {
       }
 
       switch (msg.type) {
-        case 'floor':
-          mime = /^audio\/(webm|mp4|ogg|wav|mpeg)/.test(msg.mime) ? msg.mime : 'audio/webm';
-          return send({ type: 'floor', ok: room.takeFloor(player) });
-        case 'release': return room.releaseFloor(player);
+        case 'move': return room.move(player, msg);
+        case 'voice':
+          voice = { mime: /^audio\/(webm|mp4|ogg|wav|mpeg)/.test(msg.mime) ? msg.mime : 'audio/webm', to: msg.to ? String(msg.to) : null };
+          return;
         case 'text': {
           const text = String(msg.text ?? '').trim().slice(0, 500);
-          return text ? talk({ text }) : undefined;
+          return text ? talk({ text }, msg.to) : undefined;
         }
+        case 'ask': return talk({ topic: String(msg.topic) }, String(msg.to));
+        case 'look': return room.look(player, String(msg.thing));
+        case 'hint': return room.hint(player);
         case 'start': return room.start();
-        case 'fill': return room.addGuests();
-        case 'doneAlibi': return room.nextAlibi(player);
         case 'ready': return room.markReady(player);
-        case 'vote': return room.vote(player, String(msg.target));
+        case 'accuse': return room.vote(player, String(msg.target));
         case 'confused': return room.confused(player, Number(msg.id));
-        case 'react': return room.react(player, msg.emoji);
         case 'leave': room.leave(player); player = null; room = null; return;
       }
     });
@@ -172,7 +189,7 @@ export function createApp({ sarvam, timing, maxPerDay = 400, log = () => {} }) {
       ws.ping();
     }
     for (const [code, room] of rooms) {
-      if (!room.humans.length && Date.now() - room.touched > 10 * 60_000) { room.close(); rooms.delete(code); }
+      if (!room.online.length && Date.now() - room.touched > 10 * 60_000) { room.close(); rooms.delete(code); }
     }
   }, 25_000);
 

@@ -3,18 +3,17 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
-import { CASES, deal } from '../server/mystery.js';
-import { Room } from '../server/room.js';
+import { answer, applyStory, clueCards, leads, plot, questionsFor, solution, topicsFor } from '../server/mystery.js';
 import { createMockSarvam, createSarvam } from '../server/sarvam.js';
 
 async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay } = {}) {
-  const app = createApp({ sarvam, timing: { dark: 20, think: 10, ...timing }, maxPerDay });
+  const app = createApp({ sarvam, timing: { dark: 20, ...timing }, maxPerDay });
   app.http.listen(0);
   await once(app.http, 'listening');
   t.after(() => { for (const c of app.wss.clients) c.terminate(); app.http.close(); });
   const url = `ws://127.0.0.1:${app.http.address().port}/ws`;
 
-  async function passenger(first) {
+  async function detective(first) {
     const ws = new WebSocket(url);
     const p = { ws, got: [], send: (m) => ws.send(Buffer.isBuffer(m) ? m : JSON.stringify(m)) };
     const waiting = new Set();
@@ -27,10 +26,7 @@ async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay } = {
     });
     p.until = (what, check) => new Promise((resolve, reject) => {
       const timer = setTimeout(() => { waiting.delete(look); reject(new Error(`Timed out waiting for ${what}`)); }, 3000);
-      const look = () => {
-        const hit = check(p);
-        if (hit) { clearTimeout(timer); waiting.delete(look); resolve(hit); }
-      };
+      const look = () => { const hit = check(p); if (hit) { clearTimeout(timer); waiting.delete(look); resolve(hit); } };
       waiting.add(look);
       look();
     });
@@ -40,151 +36,160 @@ async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay } = {
     p.send(first);
     return p;
   }
-  async function full() {
-    const a = await passenger({ type: 'join', name: 'Asha', lang: 'gu-IN', voice: 'female' });
-    await a.until('joined', () => a.code);
-    const b = await passenger({ type: 'join', name: 'Bala', lang: 'ta-IN', voice: 'male', code: a.code });
-    const c = await passenger({ type: 'join', name: 'Chitra', lang: 'bn-IN', voice: 'female', code: a.code });
-    await a.until('three passengers', () => a.state?.players.length === 3);
-    await c.until('joined', () => c.id && c.state);
-    await b.until('joined', () => b.id && b.state);
-    return [a, b, c];
-  }
-  return { ...app, passenger, full };
-}
-
-async function begin(all) {
-  all[0].send({ type: 'start' });
-  await Promise.all(all.map((p) => p.phase('crime')));
-  for (const p of all) p.send({ type: 'ready' });
-  await Promise.all(all.map((p) => p.phase('alibi')));
-}
-async function giveAlibis(all) {
-  for (let i = 0; i < all.length; i++) {
-    await all[0].until(`alibi ${i + 1}`, () => all[0].state.phase === 'alibi' && !all.some((p) => p.told && p.id === all[0].state.tellerId));
-    const teller = all.find((p) => p.id === all[0].state.tellerId);
-    await teller.until('own turn', () => teller.state.tellerId === teller.id);
-    teller.told = true;
-    teller.send({ type: 'text', text: `alibi of ${teller.id}` });
-    for (const p of all) await p.message('the alibi', (m) => m.type === 'line' && m.text?.includes(`alibi of ${teller.id}`));
-    teller.send({ type: 'doneAlibi' });
-  }
-}
-async function hearClues(all) {
-  for (let n = 1; n <= 3; n++) {
-    await Promise.all(all.map((p) => p.until(`clue ${n}`, () => p.state.phase === 'questions' && p.state.clues.length === n)));
-    for (const p of all) p.send({ type: 'ready' });
-  }
-  await Promise.all(all.map((p) => p.phase('vote')));
-}
-
-test('every case can be solved by talking, for three and four passengers', () => {
-  for (const story of CASES) for (const names of [['K', 'a', 'b'], ['K', 'a', 'b', 'c']]) {
-    assert.equal(story.clues.length, 3);
-    assert.ok(story.roles.length >= names.length);
-    const cards = deal(names, story);
-    assert.deepEqual(names.filter((n) => cards.get(n).killer), ['K']);
-    assert.deepEqual(cards.get('K').marks, [0, 1, 2]);
-    const seen = new Map(names.map((n) => [n, new Set()]));
-    for (const [who, card] of cards) {
-      if (who !== 'K') assert.equal(card.marks.length, 1, 'an innocent matches one clue');
-      for (const { target, clue } of card.saw) {
-        assert.notEqual(target, who, 'nobody reports themselves');
-        assert.ok(cards.get(target).marks.includes(clue), 'every sighting is true');
-        if (who !== 'K') seen.get(target).add(clue);
-      }
+  async function crew(...langs) {
+    const all = [];
+    for (const [i, lang] of langs.entries()) {
+      const p = await detective({ type: 'join', name: ['Asha', 'Bala', 'Chitra', 'Dev'][i], lang, voice: i % 2 ? 'male' : 'female', code: all[0]?.code });
+      await p.until('joined', () => p.id && p.state);
+      all.push(p);
     }
-    // Even if the murderer says nothing, the others can work it out together.
-    assert.ok(seen.get('K').size >= 2, 'the innocent saw at least two of the marks');
-    for (const n of names.slice(1)) assert.ok(seen.get(n).size <= 1);
-    // The first memories alone must not point at one person.
-    const first = names.filter((n) => n !== 'K').map((n) => cards.get(n).saw[0].target);
-    assert.ok(new Set(first).size > 1);
+    await all[0].until('everybody on board', () => all[0].state.players.length === langs.length);
+    return all;
+  }
+  async function investigate(all) {
+    all[0].send({ type: 'start' });
+    await Promise.all(all.map((p) => p.phase('brief')));
+    for (const p of all) p.send({ type: 'ready' });
+    await Promise.all(all.map((p) => p.phase('hunt')));
+  }
+  const caseOf = (p) => app.rooms.get(p.code).case;
+  return { ...app, detective, crew, investigate, caseOf };
+}
+async function ask(p, to, topic) {
+  const before = p.got.length;
+  p.send({ type: 'ask', to, topic });
+  const line = await p.until(`an answer about ${topic}`, () => p.got.slice(before).find((m) => m.type === 'line' && m.from === to));
+  await p.until('finished', () => p.got.slice(before).find((m) => m.type === 'sent'));
+  return line.text;
+}
+const both = (a, b) => a.filter((x) => b.includes(x));
+
+test('in 2000 random cases exactly one person fits, and every clue card is true', () => {
+  for (let i = 0; i < 2000; i++) {
+    const c = plot(); const ids = c.suspects.map((s) => s.id); const cards = clueCards(c);
+    assert.equal(ids.length, 5);
+    assert.equal(new Set(c.suspects.map((s) => s.name)).size, 5, 'nobody shares a name');
+    assert.equal(new Set(c.suspects.map((s) => s.model)).size, 5);
+    assert.equal(new Set(c.suspects.map((s) => s.seat)).size, 5);
+    assert.ok(c.suspects.every((s) => s.bay !== 2), 'nobody sits with the body');
+    const cleared = new Set(Object.values(cards).flatMap((k) => k.proves?.clear ?? []));
+    assert.ok(!cleared.has(c.killer), 'the murderer is never cleared');
+    assert.deepEqual(ids.filter((x) => !cleared.has(x)), [c.killer], 'the alibis alone leave one person');
+    assert.deepEqual(both(cards.register.proves.weapon, cards.luggage.proves.trace), [c.killer], 'so do the weapon and the trace');
+    // No card names the murderer as the murderer.
+    for (const [id, k] of Object.entries(cards)) assert.ok(!/undefined|null|\[object/.test(k.title + k.text), `${id}: ${k.text}`);
+    assert.equal(solution(c).proofs.length, 3);
   }
 });
 
-test('three passengers play a full round', async (t) => {
-  const { full } = await station(t);
-  const all = await full();
-  await begin(all);
-  assert.equal(all.filter((p) => p.state.card.killer).length, 1, 'exactly one murderer');
-  const killer = all.find((p) => p.state.card.killer);
-  for (const p of all) assert.ok(!JSON.stringify(p.state.players).includes('killer'), 'nobody is told who did it');
-
-  await giveAlibis(all);
-  await hearClues(all);
-  for (const p of all) {
-    assert.equal(p.state.card.saw.length, 2, 'the second memory has come back');
-    assert.ok(!JSON.stringify(p.state.players).includes('killer'));
+test('following the directions always solves the case', () => {
+  for (let i = 0; i < 300; i++) {
+    const c = plot(); const has = new Set(); const claims = new Set(); const asked = new Set(); let steps = 0;
+    const question = (s, topic) => { assert.ok(questionsFor(c, s, has, asked).some((q) => q.topic === topic)); asked.add(`${s.id}|${topic}`); const a = answer(c, s, topic, has); if (a.claim) claims.add(s.id); if (a.clue) has.add(a.clue); };
+    for (;;) {
+      const [next] = leads(c, has, claims.size);
+      assert.ok(next && ++steps < 30, 'there is always a next step');
+      if (next.id === 'accuse') break;
+      if (next.id === 'claims') question(c.suspects.find((s) => !claims.has(s.id)), 'where');
+      else if (next.id === 'saw') { const n = has.size; question(c.person(next.where), 'saw'); assert.ok(has.size > n, 'this person really saw something'); }
+      else if (next.id === 'liar') question(c.person(c.liar), 'where');
+      else has.add(next.where);
+    }
+    const cards = clueCards(c); const cleared = [...has].flatMap((id) => cards[id].proves?.clear ?? []);
+    let left = c.suspects.map((s) => s.id).filter((id) => !cleared.includes(id));
+    for (const id of has) for (const k of ['weapon', 'trace']) if (cards[id].proves?.[k]) left = both(left, cards[id].proves[k]);
+    assert.deepEqual(left, [c.killer], 'what was found points to one person');
   }
-  const [one, two] = all.filter((p) => p !== killer);
-  one.send({ type: 'vote', target: killer.id });
-  two.send({ type: 'vote', target: one.id });
-  killer.send({ type: 'vote', target: one.id });
-  await all[0].phase('reveal');
-  const score = (p) => all[0].state.players.find((x) => x.id === p.id).score;
-  assert.deepEqual([score(one), score(two), score(killer)], [1, 0, 1]);
-  const title = all[0].state.title;
-  all[1].send({ type: 'start' });
-  await all[0].until('second round', () => all[0].state.round === 2 && all[0].state.phase === 'crime');
-  assert.notEqual(all[0].state.title, title, 'a new case');
 });
 
-test('one person can play with AI passengers, who are labelled and give way to real ones', async (t) => {
-  const asked = [];
-  const mock = createMockSarvam();
-  const sarvam = { ...mock, chat: async (system, user) => { asked.push(system); return user.includes('Time to vote') ? 'Asha' : 'मैं तो सो रहा था!'; } };
-  const { full: _, passenger } = await station(t, { sarvam });
-  const a = await passenger({ type: 'join', name: 'Asha', lang: 'gu-IN', voice: 'female' });
-  await a.until('joined', () => a.state);
-  a.send({ type: 'fill' });
-  await a.until('three on board', () => a.state.players.length === 3);
-  assert.equal(a.state.players.filter((p) => p.ai).length, 2);
-  const joins = (name) => passenger({ type: 'join', name, lang: 'ta-IN', voice: 'male', code: a.code });
-  await joins('Bala');
-  await a.until('four on board', () => a.state.players.length === 4);
-  const c = await joins('Chitra');
-  await c.until('joined', () => c.state);
-  await a.until('one AI passenger left', () => a.state.players.filter((p) => p.ai).length === 1);
-  c.send({ type: 'leave' });
-
-  const solo = await passenger({ type: 'join', name: 'Asha', lang: 'gu-IN', voice: 'female' });
-  await solo.until('joined', () => solo.state);
-  solo.send({ type: 'fill' });
-  await solo.until('three on board', () => solo.state.players.length === 3);
-  await begin([solo]);
-  for (let i = 0; i < 3; i++) {
-    await solo.until('my turn or the questions', () => solo.state.phase === 'questions' || solo.state.tellerId === solo.id);
-    if (solo.state.tellerId === solo.id) { solo.send({ type: 'doneAlibi' }); await solo.until('turn over', () => solo.state.tellerId !== solo.id); }
-  }
-  assert.equal(new Set(solo.got.filter((m) => m.type === 'line' && m.from !== 'tte').map((m) => m.from)).size, 2, 'both gave an alibi');
-  solo.send({ type: 'text', text: 'who did it?' });
-  await solo.until('an answer', () => solo.got.filter((m) => m.type === 'line' && !m.own && m.from !== 'tte').length >= 3);
-  await hearClues([solo]);
-  solo.send({ type: 'vote', target: solo.state.players.find((p) => p.ai).id });
-  await solo.phase('reveal');
-  // An innocent AI passenger must never have been told who the murderer is.
-  const killer = solo.state.players.find((p) => p.killer);
-  for (const prompt of asked) if (!prompt.includes(`You are ${killer.name},`)) assert.ok(!prompt.includes('YOU ARE THE MURDERER') || prompt.includes('You are '));
-  assert.ok(asked.some((p) => p.includes('You are innocent')));
+test('nobody pretends to be a real person', () => {
+  const c = plot();
+  for (const s of c.suspects) { assert.ok(topicsFor(c, s, new Set()).human); assert.match(answer(c, s, 'human', new Set()).say, /not a real person.* AI/); }
 });
 
-test('each listener gets their own language', async (t) => {
-  const { full } = await station(t);
-  const [a, b, c] = await full();
-  a.send({ type: 'floor', mime: 'audio/webm;codecs=opus' });
-  await a.message('floor', (m) => m.type === 'floor' && m.ok);
-  b.send({ type: 'floor' });
-  await b.message('floor refused', (m) => m.type === 'floor' && !m.ok);
+test('a story that breaks the rules is refused, and the facts stay the same', () => {
+  const c = plot(); const { killer, title } = c;
+  assert.ok(!applyStory(c, 'not json'));
+  assert.ok(!applyStory(c, '{"title":"x"}'));
+  assert.deepEqual([c.killer, c.title], [killer, title]);
+});
+
+test('one detective solves a ride, and never receives the answer early', async (t) => {
+  const { crew, investigate, caseOf } = await station(t);
+  const [a] = await crew('en-IN');
+  await investigate([a]);
+  const c = caseOf(a);
+  for (const thing of ['body', 'bin', 'register', 'luggage', 'fuse']) { a.send({ type: 'look', thing }); await a.message(thing, (m) => m.type === 'clue' && m.id === thing); }
+  for (const s of a.state.suspects) await ask(a, s.id, 'where');
+  assert.ok(a.state.suspects.every((s) => s.claim));
+  await ask(a, c.pair[0], 'saw');
+  assert.match(await ask(a, c.liar, 'where'), /lied/);
+  const board = Object.fromEntries(a.state.suspects.map((s) => [s.id, [s.alibi, s.weapon, s.trace]]));
+  assert.deepEqual(board[c.killer], ['open', true, true]);
+  for (const s of a.state.suspects) if (s.id !== c.killer) assert.equal(s.alibi, 'true');
+  assert.equal(a.state.leads[0].id, 'accuse');
+  for (const m of a.got) if (m.type === 'state') { assert.equal(m.result, null); assert.ok(!/"killer":|"liar":|"could":|"truth":/.test(JSON.stringify(m))); }
+  a.send({ type: 'accuse', target: c.killer });
+  await a.phase('reveal');
+  assert.equal(a.state.result.killer, c.killer);
+  assert.equal(a.state.result.caught, true);
+  assert.equal(a.state.players[0].solved, 1);
+  a.send({ type: 'start' });
+  await a.until('the next ride', () => a.state.round === 2 && a.state.phase === 'dark');
+  assert.deepEqual([a.state.clues.length, a.state.result], [0, null]);
+});
+
+test('accusing the wrong person lets the murderer escape', async (t) => {
+  const { crew, investigate, caseOf } = await station(t);
+  const all = await crew('en-IN', 'hi-IN');
+  await investigate(all);
+  const c = caseOf(all[0]);
+  for (const p of all) p.send({ type: 'accuse', target: c.liar });
+  await all[1].phase('reveal');
+  assert.equal(all[1].state.result.caught, false);
+});
+
+test('two detectives share clues, each in their own language', async (t) => {
+  const { crew, investigate } = await station(t);
+  const [a, b] = await crew('gu-IN', 'ta-IN');
+  await investigate([a, b]);
+  a.send({ type: 'look', thing: 'body' });
+  for (const [p, tag] of [[a, 'gu'], [b, 'ta']]) {
+    await p.message('the clue', (m) => m.type === 'clue' && m.id === 'body' && m.by === 'Asha');
+    assert.ok(p.state.clues[0].text.startsWith(`[${tag}]`), p.state.clues[0].text);
+    assert.ok(p.state.leads.every((l) => l.text.startsWith(`[${tag}]`)));
+  }
+  a.send({ type: 'voice', mime: 'audio/webm;codecs=opus' });
   a.send(Buffer.alloc(1234));
   assert.equal((await b.message('Tamil line', (m) => m.type === 'line' && m.from === a.id)).text, '[ta] (1234 bytes of speech)');
-  assert.equal((await c.message('Bengali line', (m) => m.type === 'line' && m.from === a.id)).text, '[bn] (1234 bytes of speech)');
-  assert.equal((await a.message('own line', (m) => m.type === 'line' && m.own)).text, '(1234 bytes of speech)');
 });
 
-test('unsafe messages and phone numbers never reach the others', async (t) => {
-  const { full } = await station(t);
-  const [a, b] = await full();
+test('only a detective standing close by hears an answer', async (t) => {
+  const { crew, investigate } = await station(t);
+  const [a, b, c] = await crew('en-IN', 'hi-IN', 'ta-IN');
+  await investigate([a, b, c]);
+  a.send({ type: 'move', x: 0, z: 0.5, r: 0 }); b.send({ type: 'move', x: 1, z: 0.5, r: 0 }); c.send({ type: 'move', x: -8, z: 0.5, r: 0 });
+  await c.message('b walked', (m) => m.type === 'pos' && m.id === b.id); await a.message('c walked', (m) => m.type === 'pos' && m.id === c.id);
+  await ask(a, 's1', 'victim');
+  assert.ok((await b.message('overheard', (m) => m.type === 'line' && m.from === 's1')).text.startsWith('[hi]'));
+  assert.ok(!c.got.some((m) => m.type === 'line' && m.from === 's1'));
+});
+
+test('a question that is not open yet is refused, and so is a crowd around one suspect', async (t) => {
+  const { crew, investigate } = await station(t, { sarvam: createMockSarvam({ delay: 60 }) });
+  const [a, b] = await crew('en-IN', 'en-IN');
+  await investigate([a, b]);
+  a.send({ type: 'ask', to: 's1', topic: 'weapon' });
+  assert.match((await a.message('refusal', (m) => m.type === 'problem')).text, /cannot ask that yet/);
+  a.send({ type: 'text', to: 's2', text: 'hello, how are you?' });
+  await a.message('thinking', (m) => m.type === 'thinking' && m.on);
+  b.send({ type: 'ask', to: 's2', topic: 'where' });
+  assert.match((await b.message('busy', (m) => m.type === 'problem')).text, /somebody else/);
+});
+
+test('unsafe messages and phone numbers never reach the other detectives', async (t) => {
+  const { crew } = await station(t);
+  const [a, b] = await crew('en-IN', 'hi-IN');
   for (const text of ['blockme please', 'call me on 98765 43210', 'मेरा नंबर ९८७६५४३२१०']) {
     a.got.length = 0;
     a.send({ type: 'text', text });
@@ -196,92 +201,66 @@ test('unsafe messages and phone numbers never reach the others', async (t) => {
   assert.equal(b.got.filter((m) => m.type === 'line').length, 1);
 });
 
-test('an AI passenger cannot claim to be a person', async (t) => {
-  const mock = createMockSarvam();
-  const sarvam = { ...mock, chat: async () => 'I am a real person!', unsafe: async (text, { ai } = {}) => (ai && /real person/.test(text) ? 'human' : null) };
-  const { passenger } = await station(t, { sarvam });
-  const a = await passenger({ type: 'join', name: 'Asha', lang: 'en-IN', voice: 'female' });
-  await a.until('joined', () => a.state);
-  a.send({ type: 'fill' });
-  await a.until('three on board', () => a.state.players.length === 3);
-  await begin([a]);
-  for (let i = 0; i < 3; i++) {
-    await a.until('my turn or the questions', () => a.state.phase === 'questions' || a.state.tellerId === a.id);
-    if (a.state.tellerId === a.id) { a.send({ type: 'doneAlibi' }); await a.until('turn over', () => a.state.tellerId !== a.id); }
-  }
-  await a.phase('questions');
-  assert.ok(!a.got.some((m) => m.type === 'line' && /real person/.test(m.text)));
-});
-
 test('nothing is delivered when the safety check is down', async (t) => {
-  const sarvam = { ...createMockSarvam(), unsafe: async () => { throw new Error('down'); } };
-  const { full } = await station(t, { sarvam });
-  const [a, b] = await full();
+  const { crew } = await station(t, { sarvam: { ...createMockSarvam(), unsafe: async () => { throw new Error('down'); } } });
+  const [a, b] = await crew('en-IN', 'hi-IN');
   a.send({ type: 'text', text: 'hello' });
   await a.message('problem', (m) => m.type === 'problem');
   assert.equal(b.got.filter((m) => m.type === 'line').length, 0);
 });
 
+test('small talk that fails the safety check is never spoken', async (t) => {
+  const mock = createMockSarvam();
+  const { crew, investigate } = await station(t, { sarvam: { ...mock, chat: async (system) => (/Answer the last words directly/.test(system) ? 'I am a real person!' : ''), unsafe: async (text, { ai } = {}) => (ai && /real person/.test(text) ? 'human' : null) } });
+  const [a] = await crew('en-IN');
+  await investigate([a]);
+  a.send({ type: 'text', to: 's1', text: 'are you a robot?' });
+  await a.message('finished', (m) => m.type === 'sent');
+  assert.ok(!a.got.some((m) => m.type === 'line' && /real person/.test(m.text)));
+});
+
 test('a listener still sees the words when their voice or translation fails', async (t) => {
   const mock = createMockSarvam();
   const sarvam = { ...mock, translate: async (x, f, to, g) => { if (to === 'ta-IN') throw new Error('no Tamil'); return mock.translate(x, f, to, g); }, speak: async () => { throw new Error('no voice'); } };
-  const { full } = await station(t, { sarvam });
-  const [a, b, c] = await full();
+  const { crew } = await station(t, { sarvam });
+  const [a, b, c] = await crew('en-IN', 'ta-IN', 'bn-IN');
   a.send({ type: 'text', text: 'hello' });
   assert.equal((await b.message('line', (m) => m.type === 'line')).untranslated, true);
   assert.equal((await c.message('line', (m) => m.type === 'line')).text, '[bn] hello');
 });
 
-test('only the person being questioned can talk during an alibi, and nobody can vote for themselves', async (t) => {
-  const { full } = await station(t);
-  const all = await full();
-  await begin(all);
-  const listener = all.find((p) => p.id !== all[0].state.tellerId);
-  listener.send({ type: 'text', text: 'interrupting' });
-  await listener.message('refusal', (m) => m.type === 'problem');
-  await giveAlibis(all);
-  await hearClues(all);
-  all[0].send({ type: 'vote', target: all[0].id });
-  all[0].send({ type: 'vote', target: all[1].id });
-  await all[0].until('a valid vote', () => all[0].state.voted);
-  assert.equal(all[0].state.voted, all[1].id);
-});
-
-test('silent passengers cannot stall the ride, and the TTE speaks up', async (t) => {
-  const { full } = await station(t, { timing: { crime: 40, alibi: 60, clue: 300, vote: 60, quiet: 60 } });
-  const all = await full();
-  all[0].send({ type: 'start' });
-  await all[0].phase('reveal');
-  assert.ok(all[0].got.some((m) => m.type === 'line' && m.from === 'tte' && /goods trains|dead body|relaxing|Compare/.test(m.text)));
-});
-
-test('a dropped passenger can come back to the same berth', async (t) => {
-  const { full, passenger } = await station(t);
-  const [a, b] = await full();
+test('the train always arrives, even if nobody does anything', async (t) => {
+  const { crew } = await station(t, { timing: { brief: 40, hunt: 80, accuse: 40 } });
+  const [a] = await crew('en-IN');
   a.send({ type: 'start' });
-  await a.phase('crime');
-  await b.until('card', () => b.state.card);
+  await a.phase('reveal');
+  assert.equal(a.state.result.caught, false);
+  assert.ok(a.got.filter((m) => m.type === 'line' && m.from === 'tte').length >= 3, 'Sharma ji kept everybody informed');
+});
+
+test('a dropped detective comes back to the same case', async (t) => {
+  const { crew, detective, investigate } = await station(t);
+  const [a, b] = await crew('en-IN', 'en-IN');
+  await investigate([a, b]);
+  b.send({ type: 'look', thing: 'body' });
+  await a.message('clue', (m) => m.type === 'clue');
   b.ws.close();
   await a.until('b away', () => a.state.players.find((p) => p.id === b.id).online === false);
-  const back = await passenger({ type: 'resume', code: b.code, token: b.token });
-  await back.until('same berth', () => back.state && back.id === b.id);
-  assert.deepEqual(back.state.card.killer, b.state.card.killer);
-  const wrong = await passenger({ type: 'resume', code: b.code, token: 'guess' });
+  const back = await detective({ type: 'resume', code: b.code, token: b.token });
+  await back.until('same detective', () => back.state && back.id === b.id);
+  assert.equal(back.state.clues.length, 1);
+  const wrong = await detective({ type: 'resume', code: b.code, token: 'guess' });
   await wrong.message('refusal', (m) => m.type === 'expired');
 });
 
-test('a full compartment and a wrong code are refused, and the daily limit holds', async (t) => {
-  const { full, passenger } = await station(t, { maxPerDay: 1 });
-  const [a] = await full();
-  await passenger({ type: 'join', name: 'D', lang: 'hi-IN', code: a.code.toLowerCase() });
-  await a.until('four', () => a.state.players.length === 4);
-  const fifth = await passenger({ type: 'join', name: 'E', lang: 'hi-IN', code: a.code });
-  assert.match((await fifth.message('full', (m) => m.type === 'problem')).text, /full/);
-  const lost = await passenger({ type: 'join', name: 'F', lang: 'hi-IN', code: 'zzzz1' });
+test('a full train and a wrong code are refused, and the daily limit holds', async (t) => {
+  const { crew, detective } = await station(t, { maxPerDay: 1 });
+  const [a] = await crew('en-IN', 'hi-IN', 'hi-IN', 'hi-IN');
+  const fifth = await detective({ type: 'join', name: 'E', lang: 'hi-IN', code: a.code });
+  assert.match((await fifth.message('full', (m) => m.type === 'problem')).text, /four detectives/);
+  const lost = await detective({ type: 'join', name: 'F', lang: 'hi-IN', code: 'zzzz1' });
   assert.match((await lost.message('no ride', (m) => m.type === 'problem')).text, /No ride/);
   a.send({ type: 'text', text: 'one' });
-  await a.message('sent', (m) => m.type === 'sent');
-  a.send({ type: 'text', text: 'two' });
   assert.match((await a.message('limit', (m) => m.type === 'problem')).text, /limit/);
 });
 
@@ -341,18 +320,6 @@ test('each risk has its own limit, and a missing answer blocks the message', asy
   assert.equal(await ask({ contact: 0.8 }), 'contact');
   assert.equal(await ask({ threat: undefined }), 'threat');
 });
-
-test('passengers with the same voice get different figures, and a freed one is used again', () => {
-  const room = new Room('LOOKS', { sarvam: createMockSarvam() });
-  const add = (name, voice) => room.add({ name, lang: 'hi-IN', voice }, () => {}).player;
-  const [a, b, c] = [add('A', 'male'), add('B', 'male'), add('C', 'female')];
-  assert.deepEqual([a.look, b.look, c.look], [0, 1, 0]);
-  room.leave(a);
-  assert.equal(add('D', 'male').look, 0);
-  assert.equal(room.view(b).players.find((p) => p.id === b.id).look, 1);
-  room.close();
-});
-
 test('the page and every script it needs are served, and nothing else', async (t) => {
   const { http } = createApp({ sarvam: createMockSarvam() });
   await new Promise((done) => http.listen(0, done));

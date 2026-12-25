@@ -1,6 +1,5 @@
 // The countryside, the station and the sky. The train stands still and all of this moves past it.
 import { THREE, bake, ball, box, clamp, glow, limb, mesh, mix, paint, picture, seeded, tube, v } from './kit.js';
-import { Person } from './people.js';
 
 const RAIL = -1.25; // height of the ground below the coach floor
 const CHUNK = 84;
@@ -200,9 +199,6 @@ export class World {
     }) }), -0.78, floor + 1.72, -7.1);
     board.castShadow = false; s.add(board);
     s.add(tube(0.05, 2.1, '#5a6268', -1.75, floor + 1.05, -7.14), tube(0.05, 2.1, '#5a6268', 0.19, floor + 1.05, -7.14));
-    this.chaiwala = new Person({ role: 'chai', standing: true });
-    this.chaiwala.root.position.set(0.72, floor, -4.6);
-    s.add(this.chaiwala.root);
     this.station = s; this.root.add(s);
   }
 

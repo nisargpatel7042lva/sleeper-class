@@ -11,4 +11,4 @@ services:
       - key: SARVAM_API_KEY
         sync: false
       - key: MAX_MESSAGES_PER_DAY
-        value: "400"
+        value: "1000"

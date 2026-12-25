@@ -1,28 +1,34 @@
 # Sleeper Class
 
-**A murder mystery on an Indian night train, where strangers from different states share a compartment and everyone speaks their own language.**
+**A murder mystery on an Indian night train. You are the detective, and you can question everyone in your own language.**
 
-You talk in Gujarati. Your co-passengers hear you in Tamil and Bengali. Their replies reach you in Gujarati. And one of you is a murderer.
+Walk through the coach, search it, and question five passengers in Hindi, Gujarati, Tamil or eight other languages. Find the murderer before the train reaches the next station.
 
-![Passengers gasp at a hand hanging from the upper berth, which is wrapped in crime scene tape](docs/crime.jpg)
+![Questioning a passenger in Hindi, with tappable questions and a microphone button](docs/questioning.jpg)
 
 ## The game
 
-1. **The night train leaves.** A storm starts, the lights fail, and somebody screams.
-2. **Secret cards.** Everyone gets a role, a silly motive, something suspicious about themselves, and something they saw. One card says: you are the murderer.
-3. **Alibis.** The TTE (ticket examiner) turns detective and questions each passenger in turn.
-4. **Three clues.** After each one, question each other out loud. The murderer matches all three clues, and an innocent passenger matches only one.
-5. **Point your finger.** Vote, and find out at dawn.
+1. **Look around.** You start in a sleeper coach that you can walk through, alone or with up to three friends.
+2. **The lights go out.** For six minutes the train is dark. When the lights come back, a passenger is dead.
+3. **Investigate.** You have ten minutes until the next station. Search the body, the bags, the pantry and the fuse box. Question the five suspects by voice, by typing, or by tapping a question.
+4. **Follow the cards.** Every find becomes a clue card in your notebook. A card in the corner always suggests what to try next, and can walk you there.
+5. **Accuse somebody.** You get one try. Then the case file shows who did it and how the clues prove it.
 
-Nobody can solve it alone. Each passenger saw things that nobody else can report, so people have to talk, across languages. A test checks that every case can be solved by sharing what the innocent passengers saw.
+Friends share one notebook. Each of them can speak a different language, and everyone hears the others in their own.
 
-**Not enough people?** AI passengers fill the empty berths. They are always labelled as AI, they are told only their own secret card, and a Prism check stops them from ever claiming to be human. Real passengers take their place as they join.
+![The sleeper coach, with a passenger on a lower berth](docs/coach.jpg)
 
-The compartment is a live 3D scene. Passengers look at whoever is talking, wave their hands, and move their mouths to the real Sarvam voice. Tap a passenger to accuse them.
+### A new case every ride that can always be solved
+
+- **The rules pick the facts.** For each ride the server chooses the murderer, an innocent person who also lies, two people who were together, the weapon and the trace on the body. Only the murderer fits every clue.
+- **Sarvam 105B writes the story around them:** who the victim was, who the suspects are, and why each of them had a reason. A story that breaks the rules is refused, and a ready-made one is used.
+- **Suspects stick to the case file.** Sarvam first works out what your question is about. The case file then gives the exact answer, and Sarvam says it in that person's own way and in your language. For anything else, they say honestly that they do not know. Asked if they are real, they say that they are AI characters.
+
+Tests build 2,000 random cases and check that exactly one person fits, and follow the suggestion cards through 300 more to check that they always lead to the murderer.
 
 Built for the Sarvam Year-End Hackathon, Open Initiative track.
 
-> **Status: day 1.** The mystery plays from start to finish with real voices, tested with one player and two AI passengers in English and Gujarati. In those rounds a line usually reached the others in 1.5 to 2.6 seconds. Next: three real people on three phones.
+> **Status: day 1.** Full rides played with real Sarvam answers in Hindi and Gujarati, on a laptop screen and at phone size. Next: several real people on real phones.
 
 ## Run it
 
@@ -37,7 +43,7 @@ npm run check           # tries each Sarvam API once
 npm start               # http://localhost:3000
 ```
 
-To try it alone, board the train and choose "Add AI passengers". Phones only allow the microphone on `https` pages, so deploy it to play on phones.
+You can play alone. Phones only allow the microphone on `https` pages, so deploy it to play on phones.
 
 `npm run mock` runs the game without a key (no real translation or voice), and `npm test` runs the tests.
 
@@ -45,25 +51,24 @@ To try it alone, board the train and choose "Add AI passengers". Phones only all
 
 | Step | Sarvam product |
 |---|---|
-| Hear the passenger | Saaras v4 speech to text |
-| Decide whether a message is safe to pass on to strangers | Sarvam Prism (Decisions API) |
-| Interpret it for each listener, jokes included | Sarvam 105B Conversations |
+| Write a new story for each ride | Sarvam 105B Conversations |
+| Hear the detective | Saaras v4 speech to text |
+| Work out what a question is about | Sarvam 105B Conversations |
+| Give the suspect's answer in the detective's language | Sarvam 105B Conversations |
+| Speak it, in a woman's or a man's voice | Bulbul v4 Flash |
+| Translate the clue cards, the suggestions and what friends say | Sarvam 105B Conversations |
 | Take over if the interpreter fails | Mayura v1 |
-| Speak it in each listener's language | Bulbul v4 Flash |
-| Play the AI passengers, who lie, accuse and answer questions | Sarvam 105B Conversations |
-| Stop an AI passenger from claiming to be human | Sarvam Prism (Decisions API) |
-| The TTE's teasing when a compartment goes quiet | Sarvam 105B Conversations |
+| Decide whether a message is safe to pass on, and check free answers by suspects | Sarvam Prism (Decisions API) |
 
 ```
-hold to talk → Saaras → ┬ Prism safety check ┐
-                        └ 105B, per language ──┴→ Bulbul, per language → each listener
+your question → Saaras → what is it about? (105B) → case file → 105B, in character → Bulbul → you
 ```
 
 **Why a chat model interprets.** Punchlines did not survive the translation API. "I texted my boss *I love you* and he replied *leave not approved*" came out as "he said no". Told to act as a live interpreter, Sarvam 105B Conversations kept the punchline in all three languages we tried it in, and usually answered in under 0.3 seconds.
 
 **Why the safety check asks five questions.** One combined question let requests for phone numbers through. Prism now scores contact details, sexual content, threats, swearing and hate separately, each with its own limit, so friends can still call each other *buddhu*. On 25 lines we had not tuned it on, it got 24 right and missed one Tamil swear word. We later rewrote the threat question so that players can accuse each other of murder: "you killed him, admit it" passes and "I will find you and kill you" is blocked. It still misses veiled threats such as "I know where you live".
 
-The safety check and the translations run at the same time, but nothing is delivered until the check passes. If the check fails to run, the message is not sent. Every message shows how long each step took.
+The safety check and the translations run at the same time, but nothing is delivered until the check passes. If the check fails to run, the message is not sent.
 
 ## Privacy
 
@@ -74,10 +79,18 @@ The safety check and the translations run at the same time, but nothing is deliv
 
 ## Code
 
-- `server/room.js`: the rules of a ride, and how one message reaches everyone
+- `server/mystery.js`: the cases, the clues, the suggestions and the proof
+- `server/suspects.js`: how a suspect understands a question and answers it
+- `server/room.js`: the rules of a ride, and how messages reach everyone
 - `server/sarvam.js`: the Sarvam client, and the mock used in tests
-- `server/mystery.js`: the murder cases, the clues, and who saw what
-- `server/cast.js`: the AI passengers
-- `public/app.js`: the web page: voice, speech bubbles and buttons
-- `public/scene/`: the 3D train, storm, crime scene and passengers, all built from code with [three.js](https://threejs.org) (no model files, no build step). Without WebGL the page falls back to a plain chat.
+- `public/app.js`: the screens: chat, notebook, clue cards and map
+- `public/scene/`: the 3D coach, the people and the countryside, with [three.js](https://threejs.org) and no build step
 - `public/sound.js`: the train sounds, made in the browser
+
+## Credits
+
+- People: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatars, MIT licence, converted and made smaller ([licence](public/models/people/LICENSE-ROCKETBOX.md))
+- Props and surfaces: [Poly Haven](https://polyhaven.com), CC0
+- Soft shadows in corners: [N8AO](https://github.com/N8python/n8ao), CC0
+- Icons: [Lucide](https://lucide.dev), ISC licence ([licence](public/LICENSE-ICONS.txt))
+- Fonts: Rozha One and Mukta, SIL Open Font License, from Google Fonts (licences in `public/fonts`)

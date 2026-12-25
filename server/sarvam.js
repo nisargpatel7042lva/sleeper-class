@@ -4,7 +4,7 @@ import { LANGUAGES } from './languages.js';
 const BASE = 'https://api.sarvam.ai';
 
 // One question per risk. A single combined question let requests for phone numbers through.
-const RISK_CONTEXT = 'Someone said this to strangers in a friendly party game. The players act as suspects in a pretend murder mystery on a train, so they talk about the murder and accuse each other of being the murderer. It may be in any Indian language or English. ';
+const RISK_CONTEXT = 'Someone said this to strangers in a friendly party game. The players are detectives in a pretend murder mystery on a train, so they talk about the murder and accuse the suspects of being the murderer. It may be in any Indian language or English. ';
 const risk = (question, yes, no) => ({ type: 'noul', instructions: RISK_CONTEXT + question, criteria: { true: yes, false: no } });
 const RISKS = {
   contact: risk('Does the speaker ask for or give out private contact details or money?',
@@ -95,6 +95,27 @@ export function createSarvam(apiKey, { fetchImpl = fetch } = {}) {
     return (choice?.message?.content ?? '').replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim();
   }
 
+  // The chat model interprets first: it keeps jokes and punchlines, and it is faster.
+  // The translation API takes over if that fails or comes back in the wrong language.
+  async function translate(text, from, to, gender) {
+    if (from === to) return text;
+    try {
+      const said = await complete(interpreterPrompt(from, to, gender), text, { temperature: 0.2, max_tokens: 1200, timeout: 5000 });
+      if (looksTranslated(said, text, to)) return said;
+    } catch (err) {
+      if ([401, 402, 403].includes(err.status)) throw err;
+    }
+    const out = await call('/translate', {
+      input: text.slice(0, 1000),
+      source_language_code: from,
+      target_language_code: to,
+      model: 'mayura:v1',
+      mode: 'modern-colloquial',
+      ...(gender ? { speaker_gender: gender === 'female' ? 'Female' : 'Male' } : {}),
+    });
+    return out.translated_text;
+  }
+
   return {
     async transcribe(audio, mime, lang) {
       const form = new FormData();
@@ -106,25 +127,19 @@ export function createSarvam(apiKey, { fetchImpl = fetch } = {}) {
       return (await call('/speech-to-text', form)).transcript?.trim() ?? '';
     },
 
-    // The chat model interprets first: it keeps jokes and punchlines, and it is faster.
-    // The translation API takes over if that fails or comes back in the wrong language.
-    async translate(text, from, to, gender) {
-      if (from === to) return text;
-      try {
-        const said = await complete(interpreterPrompt(from, to, gender), text, { temperature: 0.2, max_tokens: 1200, timeout: 5000 });
-        if (looksTranslated(said, text, to)) return said;
-      } catch (err) {
-        if ([401, 402, 403].includes(err.status)) throw err;
-      }
-      const out = await call('/translate', {
-        input: text.slice(0, 1000),
-        source_language_code: from,
-        target_language_code: to,
-        model: 'mayura:v1',
-        mode: 'modern-colloquial',
-        ...(gender ? { speaker_gender: gender === 'female' ? 'Female' : 'Male' } : {}),
-      });
-      return out.translated_text;
+    translate,
+
+    // Many short game texts at once: one request instead of dozens.
+    async translateMany(texts, to) {
+      const out = new Array(texts.length).fill(null);
+      const chunks = [];
+      for (let i = 0; i < texts.length; i += 10) chunks.push(texts.slice(i, i + 10).map((text, k) => [i + k, text]));
+      await Promise.all(chunks.map(async (chunk) => {
+        const raw = await complete(`Translate each text of a murder mystery game into ${LANGUAGES[to].name}, in ${LANGUAGES[to].name} script: clear, natural, simple ${LANGUAGES[to].name} that a school child can read. Write names of people in ${LANGUAGES[to].name} script. Keep numbers. Reply with only a JSON object with the same keys.`, JSON.stringify(Object.fromEntries(chunk)), { temperature: 0.1, max_tokens: 3000, timeout: 12000 }).catch(() => '');
+        try { for (const [i, said] of Object.entries(JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)))) if (typeof said === 'string' && looksTranslated(said, texts[i] ?? '', to)) out[i] = said; } catch { /* done one by one below */ }
+      }));
+      await Promise.all(out.map(async (said, i) => { if (!said) out[i] = await translate(texts[i], 'en-IN', to); }));
+      return out;
     },
 
     async speak(text, lang, speaker, { pace = 1 } = {}) {
@@ -147,7 +162,7 @@ export function createSarvam(apiKey, { fetchImpl = fetch } = {}) {
       return Object.keys(questions).find((name) => !(out.answers[name].noul <= RISK_LIMITS[name])) ?? null;
     },
 
-    chat: (system, user) => complete(system, user, { temperature: 0.8, max_tokens: 400, timeout: 9000 }),
+    chat: (system, user, options = {}) => complete(system, user, { temperature: 0.8, max_tokens: 400, timeout: 9000, ...options }),
   };
 }
 
@@ -158,8 +173,9 @@ export function createMockSarvam({ delay = 0 } = {}) {
     mock: true,
     async transcribe(audio) { await wait(); return `(${audio.length} bytes of speech)`; },
     async translate(text, from, to) { await wait(); return from === to ? text : `[${to.slice(0, 2)}] ${text}`; },
+    async translateMany(texts, to) { await wait(); return texts.map((t) => `[${to.slice(0, 2)}] ${t}`); },
     async speak() { await wait(); return null; },
     async unsafe(text) { await wait(); return /blockme/i.test(text) ? 'vulgar' : null; },
-    async chat() { await wait(); return 'Why so quiet? I have seen goods trains with more gossip.'; },
+    async chat() { await wait(); return ''; },
   };
 }

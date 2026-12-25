@@ -10,7 +10,7 @@ if (!mock && !key) {
 const port = Number(process.env.PORT) || 3000;
 const { http } = createApp({
   sarvam: mock ? createMockSarvam({ delay: 300 }) : createSarvam(key),
-  maxPerDay: Number(process.env.MAX_MESSAGES_PER_DAY) || 400,
+  maxPerDay: Number(process.env.MAX_MESSAGES_PER_DAY) || 1000,
   log: (...args) => console.log(new Date().toISOString().slice(11, 19), ...args),
 });
 http.listen(port, () => console.log(`Sleeper Class is at http://localhost:${port}${mock ? ' (mock mode: no real translation or voice)' : ''}`));

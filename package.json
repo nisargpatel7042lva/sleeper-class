@@ -1,7 +1,7 @@
 {
   "name": "sleeper-class",
   "version": "0.1.0",
-  "description": "A multilingual murder mystery on an Indian night train",
+  "description": "A murder mystery on an Indian night train where you question the suspects in your own language",
   "type": "module",
   "private": true,
   "engines": {
@@ -15,6 +15,7 @@
     "test": "node --test"
   },
   "dependencies": {
+    "n8ao": "2.1.2",
     "three": "0.188.0",
     "ws": "^8.23.4"
   }

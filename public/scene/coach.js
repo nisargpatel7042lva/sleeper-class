@@ -1,243 +1,330 @@
-// The inside of a sleeper coach bay, and the outside of the whole train.
-import { THREE, bake, ball, box, glow, limb, mesh, paint, picture, tube, v } from './kit.js';
+// The coach. x runs along the train: the back door is at -x, the ticket examiner and the fuse box at +x.
+// Windows of the four compartments are at -z, the side berths at +z, the aisle in between.
+import { THREE, Builder, isPhone, model, picture, surface, v } from './kit.js';
 
-const CREAM = '#f1ecd9'; const PANEL = '#bfd8e0'; const BLUE = '#2c67a8'; const STEEL = '#9aa3aa';
-export const HALF = 1.32; // half the width of a bay
-export const WALL = -2;
+export const HALF = 1.6; // half the width of the coach
+export const BACK = -9.2; export const FRONT = 7.8;
+export const bayX = (n) => -4.65 + (n - 1) * 2.3;
+const WASH = [-7.4, -5.8]; const PANTRY = [3.4, 5.6];
 
-function sign(w, h, px, py, draw) {
-  const m = mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: picture(px, py, draw), roughness: 0.45 }));
-  m.castShadow = false;
-  return m;
-}
-const enamel = (text, bg, fg, size) => (c, w, h) => {
-  c.fillStyle = bg; c.fillRect(0, 0, w, h);
-  c.strokeStyle = fg; c.lineWidth = 4; c.strokeRect(6, 6, w - 12, h - 12);
-  c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle';
-  text.forEach((line, i) => { c.font = `700 ${size}px system-ui, "Noto Sans Devanagari", sans-serif`; c.fillText(line, w / 2, h * (i + 0.5 + 0.06) / text.length * 0.92 + h * 0.03, w - 24); });
-};
+// Where a detective can walk: [x from, x to, z from, z to]
+export const FLOOR = [
+  [BACK + 0.3, FRONT - 0.3, 0.32, 0.9],
+  [BACK + 0.3, WASH[0] - 0.25, -1.2, 1.28],
+  ...[1, 2, 3, 4].map((n) => [bayX(n) - 0.33, bayX(n) + 0.33, -1.1, 0.6]),
+  [PANTRY[0] + 0.25, PANTRY[1] - 0.25, 0.08, 0.6],
+  [PANTRY[1] + 0.25, FRONT - 0.3, -1.2, 1.28],
+];
+export const PLACES = [
+  { id: 'back', name: 'Back door', x: -8.3, z: 0.55 }, { id: 'wash', name: 'Washroom', x: -6.6, z: 0.6 },
+  { id: 'bay1', name: '1', x: bayX(1), z: 0.55 }, { id: 'bay2', name: '2', x: bayX(2), z: 0.55 },
+  { id: 'bay3', name: '3', x: bayX(3), z: 0.55 }, { id: 'bay4', name: '4', x: bayX(4), z: 0.55 },
+  { id: 'pantry', name: 'Pantry', x: 4.5, z: 0.5 }, { id: 'front', name: 'Fuse box', x: 6.7, z: 0.5 },
+];
+export const placeAt = (x) => PLACES.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a)).id;
+// Seats 1a, 1b, 3a ... : where a passenger sits and which way they face.
+export const seatOf = (seat) => { const side = seat[1] === 'a' ? -1 : 1; return { x: bayX(+seat[0]) + side * 0.78, z: seat[0] === '1' ? -0.62 : seat[1] === 'a' ? -0.5 : -0.75, r: -side * Math.PI / 2 }; };
 
-function berth(y, side, depth, thick) {
-  const g = new THREE.Group();
-  const x = side * (HALF - 0.05 - depth / 2);
-  g.add(box(depth, 0.03, 1.86, STEEL, x, y - thick - 0.012, -1.0));
-  // Stitched rexine cushions.
-  for (let i = 0; i < 3; i++) {
-    const c = mesh(new THREE.CapsuleGeometry(thick / 2, depth - thick, 4, 10), paint(BLUE, 0.42), x, y - thick / 2, -1.62 + i * 0.62);
-    c.rotation.z = Math.PI / 2; c.scale.set(1, 1, 1);
-    g.add(c, box(depth - 0.03, thick * 0.96, 0.58, paint(BLUE, 0.42), x, y - thick / 2, -1.62 + i * 0.62));
-  }
-  return g;
-}
+export const TUBES = [[-8.3, 0.1], [-6.6, 0.62], ...[1, 2, 3, 4].map((n) => [bayX(n), -0.45]), [4.5, -0.3], [6.7, 0.1]].map(([x, z]) => v(x, 2.26, z));
 
-// One bay. The same piece is repeated on both sides, as in a real coach.
-function bay(detailed) {
-  const g = new THREE.Group();
-  const win = { x: 0.8, lo: 0.88, hi: 1.76 };
-  // Window wall
-  const wall = (w, h, x, y) => g.add(box(w, h, 0.07, PANEL, x, y, WALL));
-  wall(HALF * 2, win.lo, 0, win.lo / 2);
-  wall(HALF * 2, 2.5 - win.hi, 0, (2.5 + win.hi) / 2);
-  for (const s of [-1, 1]) wall(HALF - win.x, win.hi - win.lo, s * (HALF + win.x) / 2, (win.hi + win.lo) / 2);
-  const frame = paint('#c3ccd0', 0.35, 0.6);
-  g.add(box(win.x * 2 + 0.1, 0.045, 0.12, frame, 0, win.lo, WALL + 0.02), box(win.x * 2 + 0.1, 0.045, 0.12, frame, 0, win.hi, WALL + 0.02));
-  for (const x of [-win.x, 0, win.x]) g.add(box(x ? 0.045 : 0.035, win.hi - win.lo, 0.1, frame, x, (win.hi + win.lo) / 2, WALL + 0.02));
-  for (let i = 1; i <= 4; i++) g.add(tubeX(0.0085, win.x * 2, paint('#d3d9dc', 0.3, 0.7), 0, win.lo + i * (win.hi - win.lo) / 5, WALL - 0.02));
-  // The shutter, half pushed up
-  for (let i = 0; i < 4; i++) g.add(box(0.76, 0.022, 0.012, '#8ea3ad', 0.4, win.hi - 0.03 - i * 0.028, WALL + 0.045));
+const sign = (w, h, draw) => { const m = new THREE.MeshStandardMaterial({ map: picture(w, h, draw), roughness: 0.55 }); return m; };
 
-  // Partitions with the back rests on them
-  for (const s of [-1, 1]) {
-    g.add(box(0.05, 2.5, 2.05, CREAM, s * HALF, 1.25, -1.0));
-    g.add(box(0.02, 0.06, 2.0, STEEL, s * (HALF - 0.035), 0.42, -1.0));
-    const back = mesh(new THREE.CapsuleGeometry(0.05, 0.42, 4, 10), paint(BLUE, 0.42), s * (HALF - 0.07), 0.83, 0);
-    for (let i = 0; i < 3; i++) { const b = back.clone(); b.position.z = -1.62 + i * 0.62; b.scale.set(0.7, 1, 5.6); g.add(b); }
-    g.add(berth(0.48, s, 0.56, 0.11), berth(1.78, s, 0.6, 0.09));
-    // Chains and brackets for the upper berth
-    for (const z of [-0.12, -1.85]) for (let i = 0; i < 9; i++) {
-      const link = mesh(new THREE.TorusGeometry(0.013, 0.0035, 5, 10), paint(STEEL, 0.3, 0.8), s * (HALF - 0.62), 1.76 + i * 0.024 * 3.2 * 0.95, z);
-      link.scale.y = 1.7; link.rotation.y = i % 2 ? Math.PI / 2 : 0;
-      g.add(link);
-    }
-    g.add(box(0.05, 0.43, 0.05, STEEL, s * (HALF - 0.52), 0.18, -0.1), box(0.05, 0.43, 0.05, STEEL, s * (HALF - 0.52), 0.18, -1.9));
-    // Ladder by the aisle
-    const lx = s * (HALF + 0.0);
-    g.add(tube(0.013, 1.5, paint(STEEL, 0.3, 0.7), lx - s * 0.1, 1.25, 0.055), tube(0.013, 1.5, paint(STEEL, 0.3, 0.7), lx + s * 0.1, 1.25, 0.055));
-    for (let i = 0; i < 4; i++) g.add(tubeX(0.011, 0.2, paint(STEEL, 0.3, 0.7), lx, 0.7 + i * 0.32, 0.055));
+export class Coach {
+  constructor(scene) {
+    this.root = new THREE.Group(); scene.add(this.root);
+    this.things = {}; // what can be looked at: id -> group
+    const m = this.materials = {
+      wall: surface('blue_metal_plate', { photo: false, color: '#c3c9b4', rough: 1.15, metal: 0.05, bump: 0.7 }),
+      low: surface('blue_metal_plate', { photo: false, color: '#5f8178', rough: 1.1, metal: 0.05, bump: 0.7 }),
+      roof: surface('painted_plaster_wall', { photo: false, color: '#dcdccf', rough: 0.85, metal: 0, bump: 0.06 }),
+      floor: surface('linoleum_brown', { color: '#6f7a78', rough: 0.62, metal: 0, bump: 0.6 }),
+      plate: surface('metal_plate', { color: '#b9bcbd', rough: 0.9, metal: 0.85 }),
+      seat: surface('leather_white', { photo: false, color: '#1a4376', rough: 0.95, metal: 0, bump: 1.4 }),
+      cream: new THREE.MeshStandardMaterial({ color: '#e6dfcb', roughness: 0.5 }),
+      steel: new THREE.MeshStandardMaterial({ color: '#c3c8ca', roughness: 0.28, metalness: 0.95 }),
+      dark: new THREE.MeshStandardMaterial({ color: '#23282b', roughness: 0.55, metalness: 0.5 }),
+      red: new THREE.MeshStandardMaterial({ color: '#b3211c', roughness: 0.4, metalness: 0.2 }),
+      sheet: surface('leather_white', { photo: false, color: '#d8d6cd', rough: 1.3, metal: 0, bump: 0.5 }),
+      glass: new THREE.MeshPhysicalMaterial({ color: '#8fa6b8', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.07, envMapIntensity: 0.5 }),
+      tube: new THREE.MeshBasicMaterial({ color: '#ffffff' }),
+    };
+    for (const [k, x] of Object.entries(m)) x.name = k;
+    m.seat.envMapIntensity = 0.8;
+    const b = new Builder();
+    this.shell(b, m); for (const n of [1, 2, 3, 4]) this.bay(b, m, n);
+    this.washroom(b, m); this.pantry(b, m); this.ends(b, m);
+    b.build(this.root);
+    this.signs(); this.cloth(m);
+    this.ready = this.props();
   }
 
-  // Floor and ceiling
-  g.add(box(HALF * 2, 0.06, 7, '#6d7276', 0, -0.03, 1.45), box(HALF * 2, 0.06, 7, '#e6e8df', 0, 2.5, 1.45));
-  for (let i = 0; i < 14; i++) g.add(box(HALF * 2, 0.004, 0.012, '#5b6064', 0, 0.002, -1.9 + i * 0.35));
-  g.add(box(0.12, 0.05, 1.1, '#cfd3cb', 0, 2.45, 0.75));
-
-  // Fan cages
-  for (const x of [-0.42, 0.42]) {
-    for (const r of [0.05, 0.1, 0.15, 0.19]) { const ring = mesh(new THREE.TorusGeometry(r, 0.0035, 5, 30), paint('#c9ced2', 0.4, 0.5), x, 2.24, -1.05); ring.rotation.x = Math.PI / 2; g.add(ring); }
-    const rim = mesh(new THREE.TorusGeometry(0.19, 0.0045, 5, 30), paint('#c9ced2', 0.4, 0.5), x, 2.36, -1.05); rim.rotation.x = Math.PI / 2;
-    g.add(rim, tube(0.05, 0.12, '#7d858b', x, 2.4, -1.05));
-    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; g.add(limb(v(x + Math.cos(a) * 0.05, 2.24, -1.05 + Math.sin(a) * 0.05), v(x + Math.cos(a) * 0.19, 2.24, -1.05 + Math.sin(a) * 0.19), 0.0025, 0.0025, '#c9ced2', 5)); }
-  }
-
-  if (detailed) {
-    // Folding table with the usual things on it
-    g.add(box(0.62, 0.025, 0.34, '#b98d5c', 0, 0.76, WALL + 0.21), box(0.03, 0.3, 0.03, STEEL, 0, 0.62, WALL + 0.08));
-    const steel = paint('#cfd6da', 0.22, 0.85);
-    for (let i = 0; i < 3; i++) g.add(tube(0.058, 0.046, steel, -0.17, 0.797 + i * 0.05, WALL + 0.19, 20));
-    const handle = mesh(new THREE.TorusGeometry(0.055, 0.005, 6, 18, Math.PI), steel, -0.17, 0.915, WALL + 0.19); g.add(handle);
-    g.add(tube(0.036, 0.17, paint('#8cc7e8', 0.15), 0.2, 0.86, WALL + 0.16), tube(0.017, 0.035, '#2a6fb5', 0.2, 0.965, WALL + 0.16), tube(0.0365, 0.06, '#e8f1f6', 0.2, 0.86, WALL + 0.16));
-    for (const [x, z] of [[0.03, 0.25], [0.09, 0.17]]) g.add(mesh(new THREE.CylinderGeometry(0.024, 0.019, 0.055, 12), paint('#a65a2c', 0.25), x, 0.8, WALL + z));
-    // Luggage under the berths
-    g.add(box(0.42, 0.27, 0.62, paint('#2f6e55', 0.5, 0.2), -0.95, 0.14, -0.62), box(0.43, 0.02, 0.63, paint('#c8a13c', 0.35, 0.6), -0.95, 0.2, -0.62), box(0.03, 0.06, 0.05, paint('#d8b24a', 0.3, 0.7), -0.735, 0.2, -0.62));
-    g.add(ball(0.2, 0.15, 0.3, '#b3402f', 0.96, 0.15, -0.6), limb(v(0.8, 0.27, -0.72), v(0.8, 0.27, -0.48), 0.012, 0.012, '#5b1f17', 8));
-    g.add(ball(0.2, 0.16, 0.26, '#caa35d', 0.98, 0.16, -1.3), box(0.36, 0.24, 0.5, paint('#7a2c44', 0.6), -0.98, 0.13, -1.4));
-    // Hawai chappals left on the floor
-    for (const [x, z, r] of [[-0.2, -0.95, 0.3], [-0.08, -1.0, 0.1]]) {
-      const sole = ball(0.045, 0.01, 0.115, '#f4f4ef', x, 0.014, z); sole.rotation.y = r;
-      g.add(sole, limb(v(x - 0.032, 0.02, z), v(x, 0.036, z + 0.05), 0.005, 0.005, '#2d63b8', 6), limb(v(x + 0.032, 0.02, z), v(x, 0.036, z + 0.05), 0.005, 0.005, '#2d63b8', 6));
-    }
-    // Somebody is always asleep on the upper berth
-    g.add(ball(0.21, 0.13, 0.62, '#8c3c4a', 0.98, 1.86, -0.8), ball(0.19, 0.12, 0.36, '#8c3c4a', 0.98, 1.85, -0.36), ball(0.17, 0.07, 0.15, '#efece2', 0.98, 1.84, -1.66));
-    for (let i = 0; i < 4; i++) { const stripe = mesh(new THREE.TorusGeometry(0.19 - Math.abs(i - 1.5) * 0.008, 0.008, 5, 22, Math.PI), paint('#e8c886'), 0.98, 1.815, -1.1 + i * 0.22); stripe.scale.y = 0.93; g.add(stripe); }
-    for (const x of [0.92, 1.05]) { g.add(limb(v(x, 1.835, -0.2), v(x, 1.835, 0.03), 0.042, 0.036, '#d9b48a'), ball(0.036, 0.075, 0.04, '#e7e2d6', x, 1.865, 0.055)); }
-    // A towel on the other one
-    g.add(box(0.28, 0.34, 0.012, '#d98f3a', -0.98, 1.6, -0.055), box(0.28, 0.02, 0.014, '#7f2d23', -0.98, 1.47, -0.055), box(0.28, 0.02, 0.014, '#7f2d23', -0.98, 1.5, -0.055));
-  }
-  return bake(g);
-}
-function tubeX(r, length, color, x, y, z) { const t = tube(r, length, color, x, y, z, 8); t.rotation.z = Math.PI / 2; return t; }
-
-export function buildCoach() {
-  const coach = new THREE.Group();
-  const main = bay(true); coach.add(main);
-  const side = bay(false);
-  for (const s of [-1, 1]) { const copy = side.clone(); copy.position.x = s * HALF * 2; coach.add(copy); }
-
-  const fans = [-0.42, 0.42].map((x) => {
-    const fan = new THREE.Group(); fan.userData.live = true;
-    for (let i = 0; i < 3; i++) { const blade = box(0.15, 0.006, 0.06, '#5f6b74', 0.085, 0, 0); blade.rotation.x = 0.35; const arm = new THREE.Group(); arm.rotation.y = i / 3 * Math.PI * 2; arm.add(blade); fan.add(arm); }
-    bake(fan); fan.position.set(x, 2.3, -1.05); coach.add(fan);
-    return fan;
-  });
-
-  const lamp = mesh(new THREE.BoxGeometry(0.075, 0.02, 0.95), glow('#fff3d6', 1), 0, 2.42, 0.75);
-  lamp.castShadow = false; coach.add(lamp);
-  const night = mesh(new THREE.SphereGeometry(0.035, 14, 10), glow('#5b86ff', 1), 0, 2.4, -1.75);
-  night.castShadow = false; coach.add(night);
-
-  // Painted notices
-  const chain = sign(0.44, 0.13, 512, 150, enamel(['गाड़ी खड़ी करने के लिए ज़ंजीर खींचिए', 'TO STOP TRAIN PULL CHAIN'], '#b8261d', '#fff6e2', 34));
-  chain.position.set(0, 1.96, WALL + 0.045); coach.add(chain);
-  coach.add(box(0.2, 0.022, 0.022, paint('#c4281e', 0.35), 0, 1.85, WALL + 0.07));
-  [['17', 'LB', -1, 0.62], ['20', 'LB', 1, 0.62], ['19', 'UB', -1, 1.68], ['22', 'UB', 1, 1.68]].forEach(([n, type, s, y]) => {
-    const plate = sign(0.1, 0.1, 128, 128, enamel([n, type], '#17375e', '#fff6e2', 46));
-    plate.position.set(s * (HALF - 0.012), y + 0.33, 0.032); coach.add(plate);
-  });
-  const swachh = sign(0.26, 0.16, 384, 236, enamel(['कृपया झूठ न बोलें', 'NO LYING', 'Fine: 4 chai'], '#f2c23c', '#1b1a17', 50));
-  swachh.position.set(1.07, 1.32, WALL + 0.045); coach.add(swachh);
-  const seat = sign(0.26, 0.16, 384, 236, enamel(['शयनयान', 'SLEEPER CLASS', 'S7'], '#17375e', '#fff6e2', 50));
-  seat.position.set(-1.07, 1.32, WALL + 0.045); coach.add(seat);
-
-  // Hanging handbag that shows how the coach is swaying
-  const bag = new THREE.Group(); bag.userData.live = true;
-  bag.add(limb(v(0, 0, 0), v(-0.05, -0.2, 0), 0.005, 0.005, '#4b2c1c', 6), limb(v(0, 0, 0), v(0.05, -0.2, 0), 0.005, 0.005, '#4b2c1c', 6), ball(0.09, 0.08, 0.045, '#7d4a2b', 0, -0.26, 0), box(0.1, 0.05, 0.012, '#96603a', 0, -0.24, 0.042));
-  bake(bag); bag.position.set(-1.1, 1.62, -1.86); coach.add(bag);
-
-  // What is left after the murder: a hand hanging from the upper berth, police tape, and what did it.
-  const crime = new THREE.Group(); crime.userData.live = true;
-  const arm = new THREE.Group();
-  arm.add(limb(v(0.8, 1.87, -0.9), v(0.645, 1.83, -0.9), 0.055, 0.05, '#efe6cf', 14), limb(v(0.645, 1.83, -0.9), v(0.628, 1.7, -0.9), 0.05, 0.043, '#efe6cf', 14), limb(v(0.628, 1.72, -0.9), v(0.624, 1.6, -0.89), 0.03, 0.024, '#c08a5c', 12), ball(0.022, 0.038, 0.032, '#c08a5c', 0.624, 1.572, -0.888));
-  for (let i = 0; i < 4; i++) arm.add(limb(v(0.622, 1.552, -0.912 + i * 0.016), v(0.612, 1.494 - (i % 3) * 0.004, -0.914 + i * 0.017), 0.008, 0.006, '#c08a5c', 8));
-  const tape = (length) => { const t = sign(length, 0.085, 1024, 1024 * 0.085 / length, (c, w, h) => { c.fillStyle = '#f7c81e'; c.fillRect(0, 0, w, h); c.fillStyle = '#14120c'; c.font = `800 ${h * 0.62}px system-ui, "Noto Sans Devanagari", sans-serif`; c.textBaseline = 'middle'; for (let x = 12; x < w; x += h * 6.6) c.fillText('CRIME SCENE  ✕  ', x, h * 0.55); }); t.material.side = THREE.DoubleSide; return t; };
-  const long = tape(1.8); long.position.set(0.655, 1.73, -1); long.rotation.y = -Math.PI / 2; long.rotation.z = 0.02;
-  const short = tape(0.62); short.position.set(0.965, 1.73, -0.055); short.rotation.z = -0.03;
-  const weapons = {
-    laddu: [ball(0.045, 0.04, 0.045, '#e8901f', 0.28, 0.045, -0.42), ball(0.017, 0.012, 0.017, '#d97b14', 0.36, 0.012, -0.36), ball(0.012, 0.01, 0.012, '#f0a53a', 0.21, 0.01, -0.35)],
-    syrup: [tubeX(0.032, 0.12, paint('#7a2c1a', 0.15), 0.28, 0.034, -0.42), tubeX(0.014, 0.04, '#efe6cf', 0.355, 0.034, -0.42), ball(0.09, 0.004, 0.06, paint('#8e1f2b', 0.1), 0.4, 0.006, -0.4)],
-    tiffin: [tube(0.07, 0.055, paint('#cfd6da', 0.22, 0.85), 0.26, 0.03, -0.45, 20), tube(0.07, 0.055, paint('#cfd6da', 0.22, 0.85), 0.42, 0.03, -0.3, 20), ball(0.13, 0.005, 0.08, paint('#e2b21c', 0.3), 0.36, 0.006, -0.42)],
-  };
-  const props = Object.fromEntries(Object.entries(weapons).map(([name, parts]) => { const g = new THREE.Group(); g.add(...parts); g.visible = false; crime.add(g); return [name, g]; }));
-  // Numbered markers, one for each clue the TTE has found.
-  const markers = [[0.12, 0.075, -0.55], [-0.26, 0.85, WALL + 0.27], [-0.12, 0.075, -1.2]].map(([x, y, z], i) => {
-    const m = sign(0.12, 0.13, 128, 138, enamel([String(i + 1)], '#f7c81e', '#14120c', 104)); m.material.side = THREE.DoubleSide;
-    m.position.set(x, y, z); m.rotation.x = -0.3; m.visible = false; crime.add(m); return m;
-  });
-  crime.add(arm, long, short); crime.visible = false; coach.add(crime);
-
-  return { coach, fans, lamp, night, bag, crime, props, markers, arm };
-}
-
-// ---- outside ----
-
-function sideArt(kind) {
-  return picture(2048, 256, (c, w, h) => {
-    const loco = kind === 'loco';
-    c.fillStyle = loco ? '#c23a2b' : '#234f8d'; c.fillRect(0, 0, w, h);
-    c.fillStyle = loco ? '#f3e3b8' : '#a9c4dd'; c.fillRect(0, h * 0.2, w, h * (loco ? 0.12 : 0.36));
-    if (loco) {
-      c.fillStyle = '#f3e3b8'; c.fillRect(0, h * 0.74, w, 14);
-      c.fillStyle = '#1c2530'; for (let i = 0; i < 7; i++) { c.fillRect(420 + i * 180, h * 0.42, 110, 60); c.fillStyle = '#39434f'; for (let k = 0; k < 6; k++) c.fillRect(424 + i * 180, h * 0.42 + 6 + k * 9, 102, 3); c.fillStyle = '#1c2530'; }
-      c.fillStyle = '#fff6e2'; c.font = '700 44px system-ui'; c.fillText('WAP-7   30625', 170, h * 0.69);
-      for (const x of [60, w - 130]) { c.fillStyle = '#10161d'; c.fillRect(x, h * 0.16, 70, 74); }
-    } else {
-      for (let i = 0; i < 18; i++) {
-        const x = 170 + i * 97;
-        c.fillStyle = '#e8eef2'; c.fillRect(x - 3, h * 0.24 - 3, 72, h * 0.27 + 6);
-        const lit = c.createLinearGradient(0, h * 0.24, 0, h * 0.5); lit.addColorStop(0, '#ffe2a0'); lit.addColorStop(1, '#c78d43');
-        c.fillStyle = i % 5 === 3 ? '#3a4652' : lit; c.fillRect(x, h * 0.24, 66, h * 0.27);
-        if (i % 3 !== 1) { c.fillStyle = '#5b3a24'; c.beginPath(); c.arc(x + 20 + (i * 13) % 26, h * 0.45, 13, 0, 7); c.fill(); c.fillRect(x + 6 + (i * 13) % 26, h * 0.46, 30, 14); }
-        c.fillStyle = '#54626d'; for (let k = 1; k < 5; k++) c.fillRect(x, h * 0.24 + k * 14, 66, 3);
+  // A side wall with window holes in it.
+  wall(b, m, z, windows) {
+    const t = 0.05; const Y = [0.88, 1.56]; const top = 1.98;
+    const slab = (x0, x1, y0, y1, mat) => b.box(mat, x1 - x0, y1 - y0, t, (x0 + x1) / 2, (y0 + y1) / 2, z, { tile: 1.6 });
+    let at = BACK;
+    for (const [x0, x1, low = Y[0], high = Y[1]] of [...windows].sort((p, q) => p[0] - q[0])) {
+      slab(at, x0, 0, 0.8, m.low); slab(at, x0, 0.8, top, m.wall);
+      if (low > 0) { slab(x0, x1, 0, Math.min(0.8, low), m.low); if (low > 0.8) slab(x0, x1, 0.8, low, m.wall); }
+      slab(x0, x1, high, top, m.wall); at = x1;
+      const inside = z - Math.sign(z) * 0.035;
+      if (low > 0) {
+        const w = x1 - x0; const cx = (x0 + x1) / 2;
+        for (const y of [low, high]) b.box(m.steel, w + 0.08, 0.035, 0.05, cx, y, inside, { round: 0.01 });
+        for (const x of [x0, x1]) b.box(m.steel, 0.035, high - low, 0.05, x, (low + high) / 2, inside, { round: 0.01 });
+        for (let i = 1; i < 6; i++) b.rod(m.steel, v(x0, low + i * (high - low) / 6, z + Math.sign(z) * 0.02), v(x1, low + i * (high - low) / 6, z + Math.sign(z) * 0.02), 0.006, 6);
+        b.box(m.glass, w, high - low, 0.006, cx, (low + high) / 2, z);
+        b.box(m.cream, w, 0.12, 0.02, cx, high - 0.06, z - Math.sign(z) * 0.012); // the shutter, pushed up
       }
-      for (const x of [60, w - 140]) { c.fillStyle = '#173a6b'; c.fillRect(x, h * 0.16, 80, h * 0.78); c.fillStyle = '#20303f'; c.fillRect(x + 16, h * 0.24, 48, 60); c.fillStyle = '#f0c93d'; c.fillRect(x - 8, h * 0.3, 4, 130); c.fillRect(x + 84, h * 0.3, 4, 130); }
-      c.fillStyle = '#fff6e2'; c.font = '700 40px system-ui'; c.textAlign = 'center';
-      c.fillText('शयनयान  SLEEPER CLASS', w / 2, h * 0.76); c.font = '700 46px system-ui'; c.fillText('S7', 420, h * 0.77); c.fillText('S7', w - 420, h * 0.77);
     }
-  });
-}
+    slab(at, FRONT, 0, 0.8, m.low); slab(at, FRONT, 0.8, top, m.wall);
+    // The line between the two colours, and the rail along the bottom
+    b.box(m.steel, FRONT - BACK, 0.02, 0.012, (BACK + FRONT) / 2, 0.8, z - Math.sign(z) * 0.03);
+    b.box(m.dark, FRONT - BACK, 0.09, 0.02, (BACK + FRONT) / 2, 0.045, z - Math.sign(z) * 0.03);
+  }
 
-export function buildTrain(cars = 7) {
-  const train = new THREE.Group();
-  const LONG = 21; const GAP = 0.9; const W = 3; const H = 2.7;
-  const wheels = [];
-  const wheel = new THREE.CylinderGeometry(0.46, 0.46, 0.12, 18).rotateX(Math.PI / 2);
-  const car = (loco) => {
-    const g = new THREE.Group();
-    const art = new THREE.MeshStandardMaterial({ map: sideArt(loco ? 'loco' : 'coach'), roughness: 0.55 });
-    const long = loco ? 19 : LONG;
+  shell(b, m) {
+    const mid = (BACK + FRONT) / 2; const long = FRONT - BACK;
+    b.box(m.floor, long, 0.04, HALF * 2, mid, -0.02, 0, { tile: 1.4 });
+    b.box(m.plate, WASH[0] - BACK, 0.006, HALF * 2, (BACK + WASH[0]) / 2, 0.003, 0, { tile: 0.9 });
+    b.box(m.plate, FRONT - PANTRY[1], 0.006, HALF * 2, (PANTRY[1] + FRONT) / 2, 0.003, 0, { tile: 0.9 });
+    // The rounded roof
+    const curve = [];
+    for (let i = 0; i <= 14; i++) { const a = (i / 14) * Math.PI; curve.push([-Math.cos(a) * HALF, 1.96 + Math.sin(a) ** 0.62 * 0.5]); }
+    for (let i = 0; i < 14; i++) {
+      const [z0, y0] = curve[i]; const [z1, y1] = curve[i + 1];
+      b.box(m.roof, long, 0.03, Math.hypot(z1 - z0, y1 - y0) + 0.01, mid, (y0 + y1) / 2 + 0.012, (z0 + z1) / 2, { tile: 1.5, turn: new THREE.Euler(-Math.atan2(y1 - y0, z1 - z0), 0, 0) });
+    }
+    for (let x = BACK + 1.15; x < FRONT; x += 1.15) for (let i = 0; i < 14; i++) {
+      const [z0, y0] = curve[i]; const [z1, y1] = curve[i + 1];
+      b.box(m.steel, 0.025, 0.008, Math.hypot(z1 - z0, y1 - y0), x, (y0 + y1) / 2 - 0.008, (z0 + z1) / 2, { turn: new THREE.Euler(-Math.atan2(y1 - y0, z1 - z0), 0, 0) });
+    }
+    const pairs = [1, 2, 3, 4].flatMap((n) => [[bayX(n) - 0.72, bayX(n) - 0.06], [bayX(n) + 0.06, bayX(n) + 0.72]]);
+    this.wall(b, m, -HALF, [...pairs, [-8.68, -7.92, 0, 1.92], [6.3, 7.06]]);
+    this.wall(b, m, HALF, [...pairs, [4.1, 4.9], [6.3, 7.06], [-8.68, -7.92]]);
+    // Tube lights: a steel tray, two caps and the tube
+    for (const p of TUBES) {
+      b.box(m.cream, 0.94, 0.03, 0.13, p.x, p.y + 0.07, p.z, { round: 0.012 });
+      for (const s of [-1, 1]) b.box(m.steel, 0.03, 0.05, 0.05, p.x + s * 0.45, p.y + 0.04, p.z);
+      b.rod(m.tube, v(p.x - 0.43, p.y + 0.03, p.z), v(p.x + 0.43, p.y + 0.03, p.z), 0.016, 10);
+      b.rod(m.steel, v(p.x - 0.3, p.y + 0.08, p.z), v(p.x - 0.3, p.y + 0.24, p.z), 0.008, 6); b.rod(m.steel, v(p.x + 0.3, p.y + 0.08, p.z), v(p.x + 0.3, p.y + 0.24, p.z), 0.008, 6);
+    }
+    // The aisle handrails
+    b.rod(m.steel, v(WASH[1], 2.06, 0.3), v(PANTRY[0], 2.06, 0.3), 0.013); b.rod(m.steel, v(WASH[1], 2.06, 0.95), v(PANTRY[0], 2.06, 0.95), 0.013);
+  }
+
+  partition(b, m, x, z0 = -HALF, z1 = 0.24) { b.box(m.wall, 0.05, 2.36, z1 - z0, x, 1.18, (z0 + z1) / 2, { tile: 1.6 }); b.box(m.steel, 0.062, 2.36, 0.02, x, 1.18, z1, { round: 0.006 }); }
+
+  berth(b, m, x, y, z, w, d, thick = 0.085) {
+    b.box(m.steel, w + 0.02, 0.03, d + 0.02, x, y - thick - 0.012, z, { round: 0.008 });
+    b.box(m.seat, w, thick, d, x, y - thick / 2, z, { tile: 0.55, round: 0.035 });
+  }
+
+  bay(b, m, n) {
+    const cx = bayX(n);
+    this.partition(b, m, cx - 1.15);
     for (const s of [-1, 1]) {
-      const side = mesh(new THREE.PlaneGeometry(long, H), art, 0, 1.25, s * (W / 2 + 0.01)); if (s < 0) side.rotation.y = Math.PI;
-      g.add(side);
-    }
-    g.add(box(long, H, W, loco ? '#c23a2b' : '#1d4379', 0, 1.25, 0));
-    const roof = mesh(new THREE.CylinderGeometry(1, 1, long, 22, 1, false, 0, Math.PI), loco ? '#7b8288' : '#a5adb2', 0, 2.6, 0);
-    roof.rotation.set(0, 0, Math.PI / 2); roof.rotation.order = 'ZXY'; roof.scale.set(0.62, 1, W / 2);
-    roof.geometry.rotateY(0); g.add(roof);
-    if (!loco) for (let i = 0; i < 8; i++) g.add(ball(0.22, 0.13, 0.22, '#8b9399', -8.4 + i * 2.4, 3.2, 0, 10));
-    g.add(box(long - 1, 0.35, W - 0.4, '#23282e', 0, -0.25, 0), box(5, 0.6, W - 0.7, '#2c3238', 0, -0.55, 0));
-    for (const b of [-1, 1]) {
-      const x = b * (long / 2 - 3.1);
-      for (const s of [-1, 1]) {
-        g.add(box(3.4, 0.4, 0.16, '#30373e', x, -0.62, s * 1.12));
-        for (const o of [-1.25, 1.25]) { const w = mesh(wheel, paint('#59626a', 0.4, 0.5), x + o, -0.75, s * 0.95); g.add(w); }
+      const x = cx + s * 0.83;
+      this.berth(b, m, x, 0.47, -0.68, 0.6, 1.8);
+      b.box(m.dark, 0.5, 0.34, 0.03, x, 0.17, 0.17); // the end of the bench
+      for (const z of [-1.4, 0.12]) b.box(m.steel, 0.035, 0.36, 0.035, cx + s * 0.57, 0.18, z);
+      b.box(m.seat, 0.065, 0.5, 1.8, cx + s * 1.075, 0.86, -0.68, { tile: 0.55, round: 0.028, turn: undefined });
+      b.box(m.steel, 0.02, 0.02, 1.8, cx + s * 1.05, 0.6, -0.68);
+      this.berth(b, m, x + s * 0.02, 1.72, -0.68, 0.58, 1.8, 0.07);
+      for (const z of [-1.3, 0.05]) {
+        b.rod(m.steel, v(cx + s * 0.58, 1.66, z), v(cx + s * 0.72, 2.32, z), 0.006, 5);
+        for (let i = 0; i < 7; i++) b.box(m.steel, 0.02, 0.045, 0.012, cx + s * (0.59 + i * 0.02), 1.72 + i * 0.09, z, { round: 0.005 });
       }
+      // The ladder on the partition edge
+      for (const dz of [0]) { b.rod(m.steel, v(cx + s * 1.02, 0.5, 0.29 + dz), v(cx + s * 1.02, 1.95, 0.29 + dz), 0.011); b.rod(m.steel, v(cx + s * 0.8, 0.5, 0.29 + dz), v(cx + s * 0.8, 1.95, 0.29 + dz), 0.011); for (let i = 0; i < 4; i++) b.rod(m.steel, v(cx + s * 1.02, 0.75 + i * 0.32, 0.29), v(cx + s * 0.8, 0.75 + i * 0.32, 0.29), 0.009); }
+      // Side berths: two single seats that face each other, and the berth above
+      this.berth(b, m, cx + s * 0.78, 0.47, 1.28, 0.6, 0.56);
+      b.box(m.seat, 0.06, 0.52, 0.52, cx + s * 1.09, 0.86, 1.28, { tile: 0.55, round: 0.028 });
+      b.box(m.dark, 0.04, 0.38, 0.52, cx + s * 0.55, 0.19, 1.28);
+      b.box(m.wall, 0.045, 1.35, 0.6, cx + s * 1.14, 0.68, 1.29, { tile: 1.6 }); b.box(m.steel, 0.055, 1.35, 0.018, cx + s * 1.14, 0.68, 0.99);
+      b.rod(m.steel, v(cx + s * 1.0, 1.62, 1.02), v(cx + s * 1.0, 2.3, 1.02), 0.009);
     }
-    if (loco) {
-      for (const s of [-1, 1]) {
-        g.add(box(0.5, 1.15, W - 0.1, '#f3e3b8', s * (long / 2 + 0.05), 0.55, 0), box(0.06, 0.85, W - 0.55, '#131a22', s * (long / 2 + 0.03), 1.92, 0));
-        g.add(box(0.5, 0.35, W - 0.4, '#d9a21f', s * (long / 2 + 0.1), -0.45, 0));
-      }
-      for (const [a, b2] of [[v(-3, 3.2, 0), v(-1.6, 4.1, 0)], [v(-1.6, 4.1, 0), v(-3, 4.75, 0)]]) g.add(limb(a, b2, 0.05, 0.05, '#383f46', 8));
-      g.add(limb(v(-3, 4.75, -0.9), v(-3, 4.75, 0.9), 0.05, 0.05, '#383f46', 8));
-      const head = mesh(new THREE.SphereGeometry(0.2, 14, 10), glow('#fff2c4', 1.6), long / 2 + 0.05, 2.75, 0); head.castShadow = false; g.add(head);
-    }
-    return bake(g);
-  };
-  const loco = car(true); loco.position.x = LONG + 0.2; train.add(loco);
-  const coach = car(false);
-  for (let i = 0; i < cars; i++) {
-    const copy = i ? coach.clone() : coach;
-    copy.position.x = -i * (LONG + GAP); train.add(copy);
-    train.add(box(GAP + 0.3, 2.1, 1.3, '#22272c', LONG / 2 + GAP / 2 - i * (LONG + GAP), 1.1, 0));
+    this.berth(b, m, cx, 1.72, 1.29, 2.1, 0.56, 0.07);
+    // The folding table under the window
+    b.box(m.steel, 0.44, 0.02, 0.36, cx, 0.74, -1.39, { round: 0.008 }); b.rod(m.steel, v(cx, 0.73, -1.28), v(cx, 0.42, -1.55), 0.01);
+    this.fan(b, m, cx - 0.42, -1.12); this.fan(b, m, cx + 0.42, -1.12); this.fan(b, m, cx, 0.6);
   }
-  return { train, wheels };
+
+  // The caged fan of every Indian sleeper coach
+  fan(b, m, x, z) {
+    const y = 2.2;
+    b.rod(m.dark, v(x, y, z), v(x, y + 0.2, z), 0.02); b.add(m.dark, new THREE.SphereGeometry(0.05, 12, 8), x, y, z);
+    for (const r of [0.05, 0.1, 0.15, 0.185]) b.add(m.steel, new THREE.TorusGeometry(r, 0.0035, 5, 26).rotateX(Math.PI / 2), x, y - 0.075 + (r > 0.16 ? 0.035 : r > 0.12 ? 0.012 : 0), z);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; b.rod(m.steel, v(x + Math.cos(a) * 0.05, y - 0.075, z + Math.sin(a) * 0.05), v(x + Math.cos(a) * 0.185, y - 0.04, z + Math.sin(a) * 0.185), 0.0028, 4); }
+    for (let i = 0; i < 3; i++) b.box(m.cream, 0.13, 0.006, 0.07, x + Math.cos(i * 2.094) * 0.09, y - 0.02, z + Math.sin(i * 2.094) * 0.09, { turn: new THREE.Euler(0.3, -i * 2.094, 0) });
+  }
+
+  door(b, m, x, z, face) { // a closed door in a wall along x
+    b.box(m.low, 0.74, 1.92, 0.05, x, 0.97, z, { tile: 1.2, round: 0.012 });
+    b.box(m.steel, 0.82, 0.04, 0.07, x, 1.95, z); for (const s of [-1, 1]) b.box(m.steel, 0.04, 1.95, 0.07, x + s * 0.4, 0.975, z);
+    b.rod(m.steel, v(x + 0.29, 0.9, z + face * 0.06), v(x + 0.29, 1.12, z + face * 0.06), 0.012); b.box(m.steel, 0.5, 0.18, 0.055, x, 0.14, z);
+  }
+
+  washroom(b, m) {
+    this.partition(b, m, WASH[0]);
+    const mid = (WASH[0] + WASH[1]) / 2;
+    for (const [x0, x1] of [[WASH[0], mid - 0.4], [mid + 0.4, WASH[1]]]) b.box(m.wall, x1 - x0, 2.36, 0.05, (x0 + x1) / 2, 1.18, 0.215, { tile: 1.6 });
+    b.box(m.wall, 0.8, 0.4, 0.05, mid, 2.16, 0.215, { tile: 1.6 });
+    this.door(b, m, mid, 0.215, 1);
+    // The basin and mirror opposite
+    b.box(m.steel, 0.5, 0.07, 0.34, mid, 0.84, 1.42, { round: 0.03 }); b.box(m.steel, 0.52, 0.5, 0.03, mid, 1.08, 1.565, { round: 0.01 });
+    b.box(new THREE.MeshStandardMaterial({ color: '#cfd8dc', roughness: 0.04, metalness: 1, name: 'mirror' }), 0.46, 0.5, 0.012, mid, 1.62, 1.555);
+    b.rod(m.steel, v(mid, 0.88, 1.53), v(mid, 1.02, 1.53), 0.014); b.rod(m.steel, v(mid, 1.02, 1.53), v(mid, 0.99, 1.42), 0.012);
+    b.rod(m.steel, v(mid, 0.05, 1.5), v(mid, 0.8, 1.5), 0.02);
+  }
+
+  pantry(b, m) {
+    const [x0, x1] = PANTRY; const mid = (x0 + x1) / 2;
+    this.partition(b, m, x0); this.partition(b, m, x1);
+    b.box(m.low, x1 - x0 - 0.1, 0.86, 0.5, mid, 0.43, -0.46, { tile: 1.2, round: 0.012 });
+    b.box(m.steel, x1 - x0 - 0.04, 0.035, 0.58, mid, 0.88, -0.45, { round: 0.012 });
+    for (let i = 0; i < 4; i++) b.box(m.steel, 0.46, 0.6, 0.015, x0 + 0.33 + i * 0.51, 0.45, -0.205, { round: 0.006 });
+    for (const y of [1.18, 1.62]) { b.box(m.steel, x1 - x0 - 0.12, 0.022, 0.3, mid, y, -1.42, { round: 0.006 }); b.rod(m.steel, v(x0 + 0.08, y + 0.07, -1.27), v(x1 - 0.08, y + 0.07, -1.27), 0.006, 6); }
+    b.box(m.steel, x1 - x0 - 0.1, 0.03, 0.4, mid, 0.86, -1.38, { round: 0.008 }); b.box(m.low, x1 - x0 - 0.1, 0.84, 0.36, mid, 0.42, -1.4, { tile: 1.2 });
+    b.box(m.cream, x1 - x0 - 0.1, 0.3, 0.03, mid, 2.12, 0.16, { round: 0.008 });
+    // The big steel tea urn
+    const urn = (x, z, r, h) => { b.add(m.steel, new THREE.CylinderGeometry(r, r, h, 28), x, 0.9 + h / 2, z); b.add(m.steel, new THREE.SphereGeometry(r, 24, 8, 0, 6.3, 0, 1.2).scale(1, 0.45, 1), x, 0.88 + h, z); b.add(m.dark, new THREE.SphereGeometry(0.02, 10, 8), x, 0.92 + h + r * 0.42, z); b.rod(m.dark, v(x, 0.98, z + r), v(x, 0.98, z + r + 0.07), 0.014); };
+    urn(3.78, -1.38, 0.13, 0.32); urn(4.12, -1.4, 0.1, 0.22);
+  }
+
+  ends(b, m) {
+    for (const [x, s] of [[BACK, 1], [FRONT, -1]]) {
+      b.box(m.wall, 0.06, 2.5, HALF * 2, x, 1.25, 0, { tile: 1.6 });
+      b.box(m.plate, 0.05, 1.95, 0.84, x + s * 0.045, 0.98, 0.35, { tile: 0.8 });
+      for (const z of [-0.09, 0.79]) b.box(m.steel, 0.09, 2.0, 0.05, x + s * 0.045, 1.0, z);
+      for (let y = 0.2; y < 1.9; y += 0.16) b.box(m.dark, 0.012, 0.012, 0.82, x + s * 0.074, y, 0.35);
+    }
+    // Rails beside the open back door, and its step
+    for (const x of [-8.78, -7.82]) b.rod(m.steel, v(x, 0.7, -1.5), v(x, 1.7, -1.5), 0.016);
+    b.box(m.plate, 0.76, 0.04, 0.3, -8.3, -0.02, -1.72, { tile: 0.6 });
+    b.box(m.low, 0.05, 1.9, 0.72, -7.86, 0.97, -1.18, { tile: 1.2, round: 0.012 }); // the door itself, folded in
+    b.box(m.steel, 0.06, 0.06, 0.2, -7.9, 1.0, -0.95, { round: 0.01 });
+    // The fuse box: a cabinet with its door open
+    const x = FRONT - 0.13; const z = -0.95;
+    b.box(m.cream, 0.18, 0.92, 0.6, x, 1.3, z, { round: 0.01 }); b.box(m.dark, 0.02, 0.84, 0.52, x - 0.085, 1.3, z);
+    b.box(m.cream, 0.42, 0.9, 0.025, x - 0.3, 1.3, z - 0.31, { round: 0.008 });
+    const glowing = new THREE.MeshBasicMaterial({ color: '#43e06f', name: 'led' }); const alert = new THREE.MeshBasicMaterial({ color: '#ff4030', name: 'alert' });
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 5; i++) { b.box(m.cream, 0.04, 0.15, 0.065, x - 0.11, 1.56 - r * 0.25, z - 0.19 + i * 0.095, { round: 0.008 }); b.box(r === 1 && i === 2 ? m.red : m.dark, 0.035, 0.05, 0.025, x - 0.135, 1.57 - r * 0.25 + (r === 1 && i === 2 ? -0.03 : 0.02), z - 0.19 + i * 0.095); b.box(r === 1 && i === 2 ? alert : glowing, 0.01, 0.012, 0.012, x - 0.132, 1.49 - r * 0.25, z - 0.19 + i * 0.095); }
+    b.rod(m.dark, v(x, 1.76, z), v(x, 2.4, z), 0.02); b.rod(m.dark, v(x, 1.76, z + 0.12), v(x, 2.4, z + 0.12), 0.014);
+    b.box(m.steel, 0.3, 0.02, 0.62, x - 0.05, 0.8, z, { round: 0.006 });
+    // The ticket examiner's folding seat
+    this.berth(b, m, 5.88, 0.47, -1.25, 0.42, 0.5, 0.07);
+  }
+
+  // Small printed plates
+  signs() {
+    const plate = (mat, w, h, x, y, z, turn = 0) => { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); p.position.set(x, y, z); p.rotation.y = turn; p.receiveShadow = true; this.root.add(p); };
+    const text = (lines, bg, fg, w = 512, h = 256) => sign(w, h, (c) => { c.fillStyle = bg; c.fillRect(0, 0, w, h); c.strokeStyle = fg; c.lineWidth = 8; c.strokeRect(12, 12, w - 24, h - 24); c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle'; lines.forEach(([t, size, y]) => { c.font = `800 ${size}px system-ui, "Noto Sans Devanagari"`; c.fillText(t, w / 2, y * h, w - 50); }); });
+    for (const n of [1, 2, 3, 4]) {
+      const label = text([[String(n), 190, 0.54]], '#12315a', '#fff3cf', 256, 256);
+      plate(label, 0.16, 0.16, bayX(n) - 1.15, 1.72, 0.256); plate(label, 0.16, 0.16, bayX(n) + 0.62, 2.05, HALF - 0.09, Math.PI);
+      const berths = text([[`${n * 8 - 7}  ${n * 8 - 6}  ${n * 8 - 5}`, 110, 0.36], ['LB  MB  UB', 60, 0.74]], '#e8e4d6', '#24303a');
+      plate(berths, 0.2, 0.1, bayX(n) - 1.12, 1.48, -0.2, Math.PI / 2);
+      const chain = text([['खतरे की जंजीर', 62, 0.3], ['TO STOP TRAIN PULL CHAIN', 34, 0.62], ['₹1000 जुर्माना', 34, 0.84]], '#b3211c', '#ffffff');
+      plate(chain, 0.26, 0.13, bayX(n), 1.76, -HALF + 0.035);
+    }
+    plate(text([['शौचालय', 90, 0.36], ['WASHROOM', 60, 0.72]], '#12315a', '#ffffff'), 0.3, 0.15, -6.6, 1.5, 0.246);
+    plate(text([['रसोई  •  PANTRY', 100, 0.36], ['CHAI   COFFEE   KHAANA', 50, 0.74]], '#8c1c13', '#ffe9b8', 1024, 200), 1.5, 0.27, 4.5, 2.12, 0.178);
+    plate(text([['बिजली  DANGER', 70, 0.36], ['440 VOLTS', 60, 0.72]], '#f2c230', '#1a1a1a'), 0.24, 0.12, FRONT - 0.036, 1.95, -0.95, -Math.PI / 2);
+    plate(text([['टिकट निरीक्षक', 80, 0.36], ['TICKET EXAMINER', 50, 0.72]], '#12315a', '#ffffff'), 0.34, 0.17, 5.626, 1.7, -1.1, Math.PI / 2);
+    plate(text([['चलती गाड़ी में न चढ़ें', 56, 0.36], ['DO NOT LEAN OUT', 52, 0.72]], '#f5f1e4', '#a51d18'), 0.36, 0.18, -7.43, 1.62, -0.35, -Math.PI / 2);
+  }
+
+  // The sheet over the body, and the page on the pantry's clipboard
+  cloth(m) {
+    m.sheet.side = THREE.DoubleSide;
+    const page = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.235), sign(340, 470, (c) => {
+      c.fillStyle = '#f3eedd'; c.fillRect(0, 0, 340, 470); c.fillStyle = '#7c1a13'; c.font = '700 30px system-ui'; c.textAlign = 'center'; c.fillText('PANTRY REGISTER', 170, 48); c.strokeStyle = '#a9a18a'; c.lineWidth = 1.5;
+      for (let i = 0; i < 12; i++) { c.beginPath(); c.moveTo(22, 84 + i * 30); c.lineTo(318, 84 + i * 30); c.stroke(); c.fillStyle = '#2a3c66'; c.globalAlpha = 0.75; for (let x = 30; x < 280 - (i * 53) % 90; x += 14) c.fillRect(x, 96 + i * 30 + (x * 7 + i * 5) % 5, 9, 3); c.globalAlpha = 1; } }));
+    page.rotation.set(-Math.PI / 2, 0, 0.25); page.position.set(4.63, 0.9165, -0.4); this.root.add(page);
+  }
+
+  // Lays the sheet over the body: finds how high the body is at every point, then smooths it like cloth.
+  cover(body) {
+    this.sheet?.geometry.dispose(); this.sheet?.removeFromParent();
+    const [w, d, nx, nz] = [0.66, 1.34, 36, 72]; const x0 = bayX(2) - 0.83 - w / 2; const z0 = -1.06; const row = nx + 1;
+    let h = new Float32Array(row * (nz + 1)).fill(0.485); 
+    body.root.updateMatrixWorld(true);
+    const put = (x, y, z) => { const k = Math.round((x - x0) / w * nx); const j = Math.round((z - z0) / d * nz); if (k >= 0 && k <= nx && j >= 0 && j <= nz) h[j * row + k] = Math.max(h[j * row + k], y); };
+    body.body.traverse((o) => {
+      if (!o.isMesh) return; const { index, attributes } = o.geometry; const at = [];
+      for (let i = 0; i < attributes.position.count; i++) at.push(o.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(o.matrixWorld));
+      const n = index ? index.count : at.length; const get = (i) => at[index ? index.getX(i) : i];
+      for (let i = 0; i < n; i += 3) { // points spread over every triangle
+        const [a, b, c] = [get(i), get(i + 1), get(i + 2)]; const parts = Math.min(12, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / 0.012));
+        for (let u = 0; u <= parts; u++) for (let t = 0; t <= parts - u; t++) { const [p1, p2, p3] = [u / parts, t / parts, (parts - u - t) / parts]; put(a.x * p1 + b.x * p2 + c.x * p3, a.y * p1 + b.y * p2 + c.y * p3, a.z * p1 + b.z * p2 + c.z * p3); }
+      }
+    });
+    for (let n = 0; n < 9; n++) { const t = h.slice(); for (let j = 0; j <= nz; j++) for (let k = 0; k <= nx; k++) { let sum = 0; let c = 0; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const q = h[(j + y) * row + k + x]; if (k + x >= 0 && k + x <= nx && j + y >= 0 && j + y <= nz) { sum += q; c++; } } t[j * row + k] = Math.max(h[j * row + k] - (n < 7 ? 0 : 0.004), sum / c); } h = t; }
+    const g = new THREE.PlaneGeometry(w, d, nx, nz).rotateX(-Math.PI / 2); const at = g.attributes.position;
+    for (let i = 0; i < at.count; i++) at.setXYZ(i, at.getX(i) + x0 + w / 2, h[i] + 0.016 + Math.sin(at.getX(i) * 55 + Math.sin(at.getZ(i) * 8) * 2.6) * 0.004, at.getZ(i) + z0 + d / 2);
+    g.computeVertexNormals();
+    this.sheet = new THREE.Mesh(g, this.materials.sheet); this.sheet.castShadow = this.sheet.receiveShadow = true; this.sheet.visible = body.root.visible; this.root.add(this.sheet);
+  }
+
+  // Ready-made objects from Poly Haven
+  async place(name, x, y, z, { size, turn = 0, tilt = 0, only, thing, live, squash } = {}) {
+    const { scene } = await model(`props/${name}`);
+    const o = scene.clone(true);
+    if (only) for (const c of [...o.children]) if (!only.test(c.name)) c.removeFromParent();
+    // Kits lay their pieces out side by side; bring them to one point and rest them on the surface.
+    const holder = new THREE.Group(); holder.add(o);
+    let b = new THREE.Box3().setFromObject(o); const s = b.getSize(new THREE.Vector3());
+    if (size) o.scale.setScalar(size / Math.max(s.x, s.y, s.z));
+    o.rotation.x = tilt; o.updateMatrixWorld(true);
+    b = new THREE.Box3().setFromObject(o); const mid = b.getCenter(new THREE.Vector3());
+    o.position.sub(new THREE.Vector3(mid.x, b.min.y, mid.z));
+    holder.position.set(x, y, z); holder.rotation.y = turn; if (squash) holder.scale.y = squash;
+    holder.traverse((c) => { if (c.isMesh) { c.castShadow = !isPhone || Boolean(thing); c.receiveShadow = true; } });
+    this.root.add(holder);
+    if (thing) (this.things[thing] ??= []).push(holder);
+    if (live) this[live] = holder;
+    return holder;
+  }
+
+  props() {
+    const p = (...a) => this.place(...a).catch((err) => console.warn('prop', a[0], err));
+    const [b1, b2, b3, b4] = [1, 2, 3, 4].map(bayX);
+    return Promise.all([
+      // Compartment 1 side seats: the pile of bags to search
+      p('vintage_suitcase', b1 - 0.75, 0.47, 1.3, { only: /_01_/, turn: 1.45, thing: 'luggage' }), p('vintage_suitcase', b1 + 0.7, 0.47, 1.32, { only: /_02_/, turn: 1.7, thing: 'luggage' }),
+      p('vintage_suitcase', b1 + 0.02, 0, 1.3, { only: /_02_/, turn: 0.1, thing: 'luggage' }), p('cardboard_box_01', b1 - 0.8, 1.72, 1.3, { size: 0.36, turn: 0.4 }),
+      p('wicker_basket_01', b1 + 0.8, 0, -1.2, { size: 0.42, turn: 1.4 }), p('throw_pillows_01', b1 - 0.85, 1.72, -1.2, { only: /pillow01/, size: 0.42, tilt: -1.3 }),
+      // Compartment 2: the scene of the crime
+      p('binder_notebook', b2 + 0.03, 0.75, -1.37, { only: /^binder_notebook$/, size: 0.27, turn: 0.35, thing: 'diary' }), p('plastic_thermos', b2 + 0.16, 0.75, -1.5, { size: 0.24 }),
+      p('round_spectacles', b2 - 0.16, 0.75, -1.33, { size: 0.13, turn: 0.6 }), p('vintage_suitcase', b2 + 0.8, 0, -0.55, { only: /_01_/, turn: 1.57 }),
+      p('throw_pillows_01', b2 - 0.83, 0.455, -1.4, { only: /pillow02/, size: 0.44, tilt: -1.32, squash: 0.62 }),
+      // The other compartments
+      p('bananas', b3 - 0.05, 0.75, -1.42, { only: /bunch/, size: 0.24 }), p('cardboard_box_01', b3 + 0.85, 1.72, -1.2, { size: 0.42 }), p('boombox', b3 - 0.75, 0.47, 1.32, { size: 0.42, turn: 1.4 }),
+      p('trashbag', b3 + 0.82, 0, -0.9, { size: 0.36 }), p('plastic_thermos', b4 + 0.05, 0.75, -1.45, { size: 0.24, turn: 2 }), p('vintage_suitcase', b4 - 0.85, 1.72, -0.7, { only: /_02_/, turn: 1.57 }),
+      p('wicker_basket_01', b4 + 0.75, 0.47, 1.3, { size: 0.4, turn: 0.2 }), p('throw_pillows_01', b4 + 0.85, 1.72, -1.2, { only: /pillow01/, size: 0.42, tilt: -1.35, turn: 2 }), p('plastic_crate_01', b4 - 0.8, 0, 1.3, { size: 0.36 }),
+      // The pantry
+      p('clipboard', 4.62, 0.9, -0.42, { size: 0.31, turn: 0.25, tilt: 0, thing: 'register' }), p('metal_trash_can', 5.25, 0, 0.0, { only: /^metal_trash_can(_handle_left|_handle_right)?$/, size: 0.5, thing: 'bin' }),
+      p('tea_set_01', 4.05, 0.9, -0.45, { only: /teapot/, size: 0.2 }), p('tea_set_01', 4.28, 0.9, -0.36, { only: /cup_small_01/, size: 0.1 }), p('tea_set_01', 4.95, 0.9, -0.32, { only: /cup_small_01/, size: 0.1, turn: 2 }), p('metal_jug', 5.2, 0.88, -1.38, { size: 0.36 }), p('plastic_crate_01', 3.75, 0, 0.0, { size: 0.36, turn: 0.1 }),
+      // The front of the coach
+      p('vintage_flashlight', FRONT - 0.2, 0.81, -0.9, { size: 0.26, turn: -1.9, thing: 'fuse' }), p('cardboard_box_01', 7.4, 0, 1.25, { size: 0.45, turn: 0.3 }), p('medical_box', 5.95, 0, 1.3, { size: 0.4, turn: 0.2 }),
+      p('trashbag', -9.0, 0, 1.35, { size: 0.42 }), p('metal_jug', -7.62, 0, 1.38, { size: 0.44 }),
+    ]);
+  }
+
+  // The things that differ from case to case: the pantry shelf and the forgotten object.
+  async dress(state) {
+    const key = `${state.weapon}|${state.secret.model}|${state.secret.spot}|${state.round}`;
+    if (key === this.dressed) return; this.dressed = key;
+    for (const o of this.moved ?? []) o.removeFromParent(); this.moved = []; delete this.things.secret;
+    const sizes = { brass_vase_01: 0.3, cross_pein_hammer: 0.3, carved_wooden_elephant: 0.26, brass_pot_01: 0.22, modified_thermos: 0.29 };
+    const jobs = state.shelf.map((name, i) => (name === state.weapon ? null : this.place(name, 3.72 + i * 0.4, i % 2 ? 1.63 : 1.19, -1.42, { size: sizes[name], tilt: name === 'cross_pein_hammer' ? 1.35 : 0, turn: 0.4 })));
+    const s = state.secret; const at = s.spot === 'door' ? [-8.45, 0.012, -0.72] : [-6.28, 0.004, 1.2];
+    const size = { cigarette_pack: 0.11, cassette_player: 0.2, vintage_pocket_watch: 0.09, fishermans_hat: 0.34, bananas: 0.24 }[s.model];
+    jobs.push(this.place(s.model, at[0], at[1], at[2], { size, thing: 'secret', turn: 0.7, only: s.model === 'bananas' ? /bunch/ : undefined, tilt: ['cassette_player', 'vintage_pocket_watch'].includes(s.model) ? -Math.PI / 2 : 0 }));
+    for (const j of jobs) if (j) { const o = await j; if (this.dressed === key) this.moved.push(o); else o.removeFromParent(); }
+  }
+
+  // `on` is 1 when the lights work and 0 in the blackout.
+  light(on) { this.materials.tube.color.setRGB(1, 0.97, 0.9).multiplyScalar(0.02 + on * 2.6); }
 }
