@@ -248,7 +248,7 @@ test('nobody needs a translator for their own language', async (t) => {
   await investigate([a]);
   const s = caseOf(a).suspects[0]; s.lang = 'ta-IN'; a.got.length = 0;
   await ask(a, s.id, 'where');
-  assert.ok(a.got.every((m) => !m.native && m.part !== 'phone' && m.part !== 'ask'));
+  assert.ok(a.got.filter((m) => m.type !== 'hello').every((m) => !m.native && m.part !== 'phone' && m.part !== 'ask'));
 });
 
 test('only a detective standing close by hears an answer', async (t) => {
@@ -372,6 +372,28 @@ test('a ride moves to another server with everything in it, and the sealed copy 
   for (const bad of ['', 'AAAA', save.slice(0, -8), `B${save.slice(1)}`, createSeal('another secret').close({ code: a.code, players: [{ token: a.token }] })]) {
     const p = await two.detective({ type: 'resume', code: 'ZZZZZ', token: a.token, save: bad }); await p.message('refusal', (m) => m.type === 'expired');
   }
+});
+
+test('what was lost with a dead connection is sent again, and nothing is done twice', async (t) => {
+  let answers = 0; const mock = createMockSarvam({ delay: 120 }); const sarvam = { ...mock, speak: (...a) => { answers++; return mock.speak(...a); } };
+  const { detective, crew, investigate, caseOf } = await station(t, { sarvam });
+  const [a] = await crew('en-IN'); await investigate([a]); await new Promise((r) => setTimeout(r, 900));
+  const to = caseOf(a).suspects.find((s) => s.lang !== 'en-IN').id; const back = (more) => detective({ type: 'resume', code: a.code, token: a.token, ...more });
+  const seen = Math.max(...a.got.map((m) => m.s ?? 0)); const heard = answers; const question = { type: 'ask', to, topic: 'where', n: 7 };
+  const done = (p) => p.message('done', (m) => m.type === 'save' && m.done.includes(7)); const lines = (p) => new Set(p.got.filter((m) => m.type === 'line' && m.from === to && m.native).map((m) => m.id));
+
+  // The question arrives, but the answer goes nowhere: the browser never sees it.
+  a.send(question); await a.message('received', (m) => m.type === 'pong');
+  const b = await back({ seen }); b.send(question);
+  await done(b); assert.equal(lines(b).size, 1); const cost = answers - heard;
+
+  // Again on another connection, now after the answer was made. It comes back once, and costs nothing.
+  const c = await back({ seen }); c.send(question); await done(c);
+  assert.equal(lines(c).size, 1); assert.equal(answers - heard, cost);
+
+  // A browser that saw everything gets nothing twice. A reloaded page does not either.
+  const last = Math.max(...c.got.map((m) => m.s ?? 0));
+  for (const more of [{ seen: last }, {}]) { const d = await back(more); await d.until('joined', () => d.id); d.send({ type: 'ping', seen: last }); await d.message('pong', (m) => m.type === 'pong'); assert.ok(!d.got.some((m) => m.s <= last)); assert.equal(d.got.find((m) => m.type === 'joined').seq, last); }
 });
 
 test('a host that cuts connections gets a new one in time, but never while somebody is speaking', async (t) => {

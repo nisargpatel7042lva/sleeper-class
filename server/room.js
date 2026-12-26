@@ -51,7 +51,7 @@ export class Room {
   // ---- a copy of the ride for the browser to keep, in case this server goes away ----
 
   pack() {
-    const [me] = this.players; const { send, goneTimer, busy, hinting, online, ...player } = me;
+    const [me] = this.players; const { send, raw, out, doing, goneTimer, busy, hinting, online, ...player } = me;
     const { person, ...c } = this.case;
     return this.seal({
       code: this.code, rev: ++this.rev, touched: this.touched, phase: this.phase, round: this.round, lineId: this.lineId, startedAt: this.startedAt, endsAt: this.endsAt, station: this.station,
@@ -65,7 +65,7 @@ export class Room {
   // Sends the copy a moment after the last change. Only for a detective who rides alone.
   keep() {
     if (!this.seal || this.keeping) return;
-    this.keeping = setTimeout(() => { this.keeping = null; const [me] = this.players; if (!this.closed && this.players.length === 1 && me.online) me.send({ type: 'save', save: this.pack() }); }, 250);
+    this.keeping = setTimeout(() => { this.keeping = null; const [me] = this.players; if (!this.closed && this.players.length === 1 && me.online) me.raw({ type: 'save', save: this.pack(), done: me.done }); }, 250);
   }
 
   restore(save) {
@@ -124,9 +124,10 @@ export class Room {
     const taken = this.players.filter((p) => p.voice === voice).map((p) => p.model);
     const player = {
       id: randomBytes(4).toString('hex'), token: randomBytes(16).toString('hex'),
-      name, lang, voice, live, send, model: looks.find((m) => !taken.includes(m)) ?? looks[0],
+      name, lang, voice, live, model: looks.find((m) => !taken.includes(m)) ?? looks[0],
       online: true, score: 0, solved: 0, at: { ...START[this.players.length], r: -Math.PI / 2 },
     };
+    this.connect(player, send);
     this.players.push(player);
     this.touched = Date.now();
     this.sync();
@@ -135,12 +136,24 @@ export class Room {
     return { player };
   }
 
-  resume(token, send) {
+  // A connection can die without telling anybody. So everything important is numbered and kept for a while, and sent again
+  // on the next connection if the browser says it has not `seen` it. The browser does the same with what the player does.
+  connect(player, raw) {
+    player.raw = raw; player.out ??= []; player.seq ??= 0; player.done ??= []; player.doing ??= new Set();
+    player.send = (message) => {
+      if (!['state', 'pos'].includes(message.type)) { message = { ...message, s: ++player.seq }; player.out.push(message); if (player.out.length > 40) player.out.shift(); }
+      player.raw(message);
+    };
+  }
+  seen(player, s) { if (Number.isInteger(s)) player.out = player.out.filter((m) => m.s > s); }
+
+  resume(token, send, seen) {
     const player = this.players.find((p) => p.token === token);
     if (!player) return null;
     clearTimeout(player.goneTimer);
-    player.send = send;
+    this.connect(player, send);
     player.online = true;
+    if (Number.isInteger(seen)) { this.seen(player, seen); player.seq = Math.max(player.seq, seen); for (const m of player.out) send(m); } else player.out = [];
     this.sync();
     if (this.phase === 'intro') this.introduce([player]);
     return player;
@@ -148,7 +161,7 @@ export class Room {
 
   disconnect(player, send) {
     // A newer connection may already have replaced this one.
-    if (player.send !== send || this.closed) return;
+    if (player.raw !== send || this.closed) return;
     player.online = false;
     player.goneTimer = setTimeout(() => this.leave(player), this.timing.goneAfter);
     this.maybeFinishEarly();

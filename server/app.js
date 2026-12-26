@@ -51,7 +51,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
     if (mine && (!known || save.rev > room.rev) && (room || rooms.size < MAX_ROOMS)) {
       room?.close(); room = new Room(code, { ...options(code), save }); rooms.set(code, room); log(code, 'ride brought back');
     }
-    const player = room?.resume(token, send);
+    const player = room?.resume(token, send, msg.seen);
     return player ? { room, player } : null;
   }
 
@@ -67,12 +67,24 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
 
     const send = (message) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
     const problem = (text) => send({ type: 'problem', text });
-    const joined = () => send({ type: 'joined', code: room.code, token: player.token, you: player.id });
+    const joined = () => send({ type: 'joined', code: room.code, token: player.token, you: player.id, seq: player.seq });
 
     async function talk(input, to) {
-      const result = await (to ? room.ask(player, to, input) : room.say(player, input));
-      if (result.error) problem(result.error);
-      send({ type: 'sent' });
+      const me = player; const result = await (to ? room.ask(me, to, input) : room.say(me, input));
+      if (result.error) me.send({ type: 'problem', text: result.error });
+      me.send({ type: 'sent' });
+    }
+
+    // The browser numbers what the player does with `n`, and sends it again after a lost connection. It is done only once.
+    // The next saved copy of the ride tells the browser which numbers are done.
+    async function once(n, job) {
+      const me = player; const ride = room;
+      if (!Number.isSafeInteger(n)) return job();
+      send({ type: 'pong' });
+      if (me.doing.has(n)) return;
+      if (me.done.includes(n)) return ride.keep();
+      me.doing.add(n);
+      try { await job(); } finally { me.doing.delete(n); me.done.push(n); if (me.done.length > 60) me.done.shift(); ride.keep(); }
     }
 
     ws.on('message', (data, isBinary) => {
@@ -85,7 +97,8 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
 
       if (isBinary) {
         if (!player) return;
-        talk({ audio: data, mime: voice.mime }, voice.to);
+        const { mime, to, n } = voice;
+        once(n, () => talk({ audio: data, mime }, to));
         return;
       }
       let msg;
@@ -114,12 +127,16 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
         return send(room.view(player));
       }
 
+      if (msg.type === 'ping') { room.seen(player, msg.seen); return send({ type: 'pong' }); }
       room.touched = now;
+      if (msg.type === 'move') return room.move(player, msg);
+      if (msg.type === 'leave') { room.leave(player); player = null; room = null; return; }
+      if (msg.type === 'voice') { voice = { mime: /^audio\/(webm|mp4|ogg|wav|mpeg)/.test(msg.mime) ? msg.mime : 'audio/webm', to: msg.to ? String(msg.to) : null, n: msg.n }; return; }
+      once(msg.n, () => act(msg));
+    });
+
+    function act(msg) {
       switch (msg.type) {
-        case 'move': return room.move(player, msg);
-        case 'voice':
-          voice = { mime: /^audio\/(webm|mp4|ogg|wav|mpeg)/.test(msg.mime) ? msg.mime : 'audio/webm', to: msg.to ? String(msg.to) : null };
-          return;
         case 'text': {
           const text = String(msg.text ?? '').trim().slice(0, 500);
           return text ? talk({ text }, msg.to) : undefined;
@@ -132,9 +149,8 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
         case 'ready': return room.markReady(player, String(msg.phase));
         case 'accuse': return room.vote(player, String(msg.target));
         case 'confused': return room.confused(player, Number(msg.id));
-        case 'leave': room.leave(player); player = null; room = null; return;
       }
-    });
+    }
 
     // In the lobby it moves early, so that the introductions and the murder fit into one connection.
     const born = Date.now();
@@ -142,7 +158,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
       const age = Date.now() - born;
       if (!player) return age > swapAfter && ws.close();
       if (Date.now() - room.touched > IDLE) { send({ type: 'expired' }); room.leave(player); player = null; return ws.close(); }
-      if (age > (room.phase === 'lobby' ? swapAfter / 4 : swapAfter) && room.calm) send({ type: 'swap', save: room.pack() });
+      if (age > (room.phase === 'lobby' ? swapAfter / 4 : swapAfter) && room.calm) send({ type: 'swap', save: room.pack(), done: player.done });
     }, Math.min(1500, swapAfter / 4));
 
     ws.on('close', () => { clearInterval(mover); if (player) room.disconnect(player, send); });
