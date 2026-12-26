@@ -1,4 +1,5 @@
 import { createApp } from './app.js';
+import { serveFile } from './files.js';
 import { createMockSarvam, createSarvam } from './sarvam.js';
 
 const mock = process.argv.includes('--mock');
@@ -10,6 +11,8 @@ if (!mock && !key) {
 const port = Number(process.env.PORT) || 3000;
 const { http } = createApp({
   sarvam: mock ? createMockSarvam({ delay: 300 }) : createSarvam(key),
+  serve: serveFile,
+  secret: key, // so that rides survive a restart
   maxPerDay: Number(process.env.MAX_MESSAGES_PER_DAY) || 1000,
   log: (...args) => console.log(new Date().toISOString().slice(11, 19), ...args),
 });

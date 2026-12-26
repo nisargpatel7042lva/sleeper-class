@@ -22,7 +22,11 @@ async function layDown() {
 const cover = (id) => { if (stage) stage.covered = id && innerWidth > innerHeight ? Math.max(0, 1 - $(id).getBoundingClientRect().left / innerWidth) : 0; };
 
 let ws = null; let state = null; let skew = 0; let retries = 0; let leaving = false; let run = 0;
-const send = (message) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message)); };
+let held = null; // what was sent while the connection was being changed
+const send = (message) => {
+  const raw = message instanceof ArrayBuffer ? message : JSON.stringify(message);
+  if (held && message.type !== 'move') held.push(raw); else if (ws?.readyState === WebSocket.OPEN) ws.send(raw);
+};
 const suspect = (id) => state?.suspects.find((s) => s.id === id);
 const player = (id) => state?.players.find((p) => p.id === id);
 const nameOf = (id) => (id === 'tte' ? state.tte.name : suspect(id)?.name ?? player(id)?.name ?? 'Somebody');
@@ -146,8 +150,9 @@ async function startTalking(to, control) {
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   recorder.onstop = async () => {
     if (Date.now() - talk.startedAt < 500) { status(t('Too short. Hold the button while you speak.'), true); return playNext(); }
-    if (ws?.readyState !== WebSocket.OPEN) return status(t('You are offline. That was not sent.'), true);
-    send({ type: 'voice', mime: MIME, to }); ws.send(await new Blob(chunks, { type: MIME }).arrayBuffer());
+    const recording = await new Blob(chunks, { type: MIME }).arrayBuffer();
+    if (!held && ws?.readyState !== WebSocket.OPEN) return status(t('You are offline. That was not sent.'), true);
+    send({ type: 'voice', mime: MIME, to }); send(recording);
     status(to ? t('Listening to your question…') : t('Translating…'), false, true); playNext();
   };
   Object.assign(talk, { recorder, startedAt: Date.now(), control }); recorder.start(); for (const c of [...live]) c.stop(); sound?.quiet(true);
@@ -171,16 +176,31 @@ holdToTalk($('askTalk'), () => talkingTo); addEventListener('blur', stopTalking)
 
 function connect(first) {
   leaving = false;
-  const socket = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  const socket = listen(ws = new WebSocket(ADDRESS));
   socket.onopen = () => { retries = 0; status(''); send(first); };
+}
+const ADDRESS = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+function listen(socket) {
   socket.onmessage = (e) => receive(JSON.parse(e.data));
   socket.onclose = () => {
-    if (ws !== socket || leaving) return;
+    if (ws !== socket || leaving || held) return;
     stopTalking(); const saved = store.get();
     if (!saved) { $('joinButton').disabled = false; return joinProblem(t('Could not reach the train. Check your internet and try again.')); }
     status(t('Connection lost. Getting you back on the train…'), true, true);
     setTimeout(() => connect({ type: 'resume', ...saved }), Math.min(8000, 500 * 2 ** retries++));
   };
+  return socket;
+}
+// Some hosts end every connection after a few minutes. Before that, the server asks for a new one, and nobody notices.
+function changeConnection() {
+  const saved = store.get(); if (held || talk.wanted || leaving || !saved) return;
+  held = []; const old = ws; const next = new WebSocket(ADDRESS);
+  const finish = () => { const waiting = held; held = null; if (!leaving) for (const raw of waiting) if (ws.readyState === WebSocket.OPEN) ws.send(raw); };
+  next.onopen = () => {
+    if (leaving) { held = null; next.onclose = null; return next.close(); }
+    ws = listen(next); old.onmessage = null; next.send(JSON.stringify({ type: 'resume', ...saved })); finish(); old.close();
+  };
+  next.onclose = () => { finish(); if (old.readyState !== WebSocket.OPEN && !leaving) connect({ type: 'resume', ...saved }); };
 }
 function joinProblem(text) { $('joinProblem').textContent = text ?? ''; $('joinProblem').hidden = !text; }
 function backToStart(message) {
@@ -191,7 +211,8 @@ function backToStart(message) {
 
 function receive(msg) {
   switch (msg.type) {
-    case 'joined': store.set({ code: msg.code, token: msg.token }); return;
+    case 'joined': { const kept = store.get(); store.set({ code: msg.code, token: msg.token, save: kept?.code === msg.code ? kept.save : undefined }); return; }
+    case 'save': case 'swap': { const kept = store.get(); if (kept) store.set({ ...kept, save: msg.save }); if (msg.type === 'swap') changeConnection(); return; }
     case 'expired': return backToStart(t('That ride has ended. Board a new train.'));
     case 'problem': if (!state) { $('joinButton').disabled = false; leaving = true; ws.close(); return joinProblem(t(msg.text)); } setThinking(talkingTo, false); return status(t(msg.text), true);
     case 'state': {

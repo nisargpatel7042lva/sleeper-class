@@ -27,7 +27,7 @@ const EARSHOT = 3.6; // metres
 const START = [{ x: 3.1, z: 0.6 }, { x: 4.0, z: 0.45 }, { x: 5.0, z: 0.6 }, { x: 6.2, z: 0.5 }];
 
 export class Room {
-  constructor(code, { sarvam, timing = {}, budget = () => true, log = () => {} }) {
+  constructor(code, { sarvam, timing = {}, budget = () => true, log = () => {}, seal = null, save = null }) {
     this.code = code;
     this.sarvam = sarvam;
     this.timing = { ...DEFAULT_TIMING, ...timing };
@@ -42,7 +42,54 @@ export class Room {
     this.said = new Map(); // finished translations
     this.touched = Date.now();
     this.closed = false;
-    this.newCase();
+    this.seal = seal;
+    this.rev = 0; // goes up with every saved copy
+    this.pending = 0; // things being said or translated right now
+    if (save) this.restore(save); else this.newCase();
+  }
+
+  // ---- a copy of the ride for the browser to keep, in case this server goes away ----
+
+  pack() {
+    const [me] = this.players; const { send, goneTimer, busy, hinting, online, ...player } = me;
+    const { person, ...c } = this.case;
+    return this.seal({
+      code: this.code, rev: ++this.rev, touched: this.touched, phase: this.phase, round: this.round, lineId: this.lineId, startedAt: this.startedAt, endsAt: this.endsAt, station: this.station,
+      case: { ...c, suspects: c.suspects.map(({ busyWith, ...s }) => s) }, has: [...this.has], foundBy: [...this.foundBy], claims: [...this.claims], asked: [...this.asked], talks: [...this.talks],
+      votes: [...this.votes], ready: [...this.ready], result: this.result, players: [player],
+      said: [...this.said].filter(([k]) => k.startsWith(`${me.lang}|`)),
+      speech: [...this.speech.values()].filter((r) => r.native && r.from).slice(-14).map(({ id, from, lang, voice, native, meaning, heardBy }) => ({ id, from, lang, voice, native, meaning, heardBy: [...heardBy] })),
+    });
+  }
+
+  // Sends the copy a moment after the last change. Only for a detective who rides alone.
+  keep() {
+    if (!this.seal || this.keeping) return;
+    this.keeping = setTimeout(() => { this.keeping = null; const [me] = this.players; if (!this.closed && this.players.length === 1 && me.online) me.send({ type: 'save', save: this.pack() }); }, 250);
+  }
+
+  restore(save) {
+    for (const k of ['rev', 'touched', 'phase', 'round', 'lineId', 'startedAt', 'endsAt', 'station', 'result', 'players']) this[k] = save[k];
+    const c = this.case = save.case; c.person = (id) => c.suspects.find((s) => s.id === id);
+    this.cards = clueCards(c);
+    for (const k of ['has', 'asked', 'ready']) this[k] = new Set(save[k]);
+    for (const k of ['foundBy', 'claims', 'talks', 'votes', 'said']) this[k] = new Map(save[k]);
+    for (const k of this.said.keys()) this.translations.set(k, Promise.resolve());
+    this.speech = new Map(save.speech.map((r) => [r.id, this.record({ ...r, heardBy: new Set(r.heardBy), ready: Promise.resolve() })]));
+    this.story = this.phase === 'lobby' && !c.written ? this.writeStory(c) : Promise.resolve();
+    const next = { intro: () => this.dark(), dark: () => this.brief(), brief: () => this.hunt(), hunt: () => this.accuseNow(), accuse: () => this.reveal() }[this.phase];
+    if (next) this.phaseTimer = setTimeout(next, Math.max(0, this.endsAt - Date.now()));
+    if (this.phase === 'hunt') this.reminders();
+  }
+
+  // Nothing is on its way to the detective, so this is a good moment to change the connection.
+  get calm() { return this.players.length === 1 && !['intro', 'dark'].includes(this.phase) && !this.starting && !this.pending && !this.players[0].busy; }
+  async while(job) { this.pending++; try { return await job; } finally { this.pending--; } }
+
+  // Something said aloud. Everybody hears it in `lang`; the rest is made when somebody asks for it.
+  record({ id, from, ...rec }) {
+    const hi = String(id).startsWith('hello-'); const c = this.case;
+    return { id, from, heardBy: new Set(), kept: new Map(), open: () => !this.closed && (!hi || this.case === c), wrap: (part) => (hi ? { type: 'hello', id: from, ...part } : { type: 'audio' in part ? 'audio' : 'line', id, from, lang: rec.lang, ...part }), ...rec };
   }
 
   // A new solution at once, and Sarvam's story on top of it a second or two later.
@@ -64,7 +111,7 @@ export class Room {
       if (!raw) break;
       // Once a ride has left, its story must not change.
       if (this.case !== c || this.phase !== 'lobby') return;
-      if (applyStory(c, raw)) { this.cards = clueCards(c); this.log('new story', c.title); return; }
+      if (applyStory(c, raw)) { this.cards = clueCards(c); this.log('new story', c.title); this.keep(); return; }
     }
     this.log('using a printed story', c.title);
   }
@@ -169,7 +216,7 @@ export class Room {
     };
   }
 
-  sync() { for (const p of this.online) p.send(this.view(p)); }
+  sync() { for (const p of this.online) p.send(this.view(p)); this.keep(); }
   toAll(message) { for (const p of this.online) p.send(message); }
 
   async translateCached(text, to) {
@@ -200,7 +247,8 @@ export class Room {
       ...(this.result ? [this.result.who, this.result.why, ...this.result.proofs] : [])];
   }
 
-  async showAll(players = this.online) {
+  showAll(players) { return this.while(this.show(players)).finally(() => this.keep()); }
+  async show(players = this.online) {
     const texts = this.texts();
     await Promise.all([...new Set(players.map((p) => p.lang))].map(async (lang) => {
       if (lang === 'en-IN') return;
@@ -210,7 +258,8 @@ export class Room {
   }
 
   // The ticket examiner speaks to each detective in their own language.
-  async tte(text, players = this.online) {
+  tte(text, players) { return this.while(this.announce(text, players)); }
+  async announce(text, players = this.online) {
     const id = ++this.lineId;
     await Promise.all([...new Set(players.map((p) => p.lang))].map(async (lang) => {
       const to = (message) => { for (const p of players) if (p.lang === lang && p.online) p.send(message); };
@@ -223,11 +272,10 @@ export class Room {
 
   // Before anything happens, every passenger says hello in the language of their home state.
   introduce(players) {
-    const c = this.case;
-    for (const s of c.suspects) {
+    for (const s of this.case.suspects) {
       const id = `hello-${s.id}`;
       if (!this.speech.has(id)) {
-        const rec = { id, lang: s.lang, voice: s.gender, meaning: hello(s), heardBy: new Set(), kept: new Map(), wrap: (part) => ({ type: 'hello', id: s.id, ...part }), open: () => this.case === c };
+        const rec = this.record({ id, from: s.id, lang: s.lang, voice: s.gender, meaning: hello(s) });
         rec.ready = perform(this.sarvam, s, hello(s), '', s.lang).then((text) => { rec.native = text; });
         this.speech.set(id, rec);
       }
@@ -258,7 +306,8 @@ export class Room {
     await Promise.all([own, ...foreign.filter((p) => p.live).map((p) => this.interpret(rec, p, { after: own, timed }))]);
   }
 
-  async interpret(rec, player, { voice = true, after, timed = (_, job) => job } = {}) {
+  interpret(rec, player, options) { return this.while(this.explained(rec, player, options)); }
+  async explained(rec, player, { voice = true, after, timed = (_, job) => job } = {}) {
     const say = (part) => { if (rec.open() && player.online) player.send(rec.wrap(part)); };
     try {
       const text = await timed('translate', this.translated(rec, player.lang));
@@ -275,7 +324,7 @@ export class Room {
 
   // The Live translation switch. `ids` are the lines on the screen that are not translated yet, the newest one last.
   setLive(player, on, ids) {
-    player.live = on; if (!on) return;
+    player.live = on; this.keep(); if (!on) return;
     const wanted = ids.slice(-8).map((id) => this.speech.get(id)).filter((rec) => rec?.native && rec.lang !== player.lang && rec.heardBy.has(player.id));
     for (const rec of wanted) this.interpret(rec, player, { voice: rec === wanted.at(-1) || String(rec.id).startsWith('hello') });
   }
@@ -349,7 +398,7 @@ export class Room {
   async sayAs(s, reply, player, { meaning, ...options }) {
     const id = ++this.lineId;
     const near = this.online.filter((p) => p === player || Math.hypot(p.at.x - player.at.x, p.at.z - player.at.z) < EARSHOT);
-    const rec = this.remember({ id, lang: s.lang, voice: s.gender, native: reply, meaning, heardBy: new Set(), kept: new Map(), open: () => !this.closed, wrap: (part) => ({ type: 'audio' in part ? 'audio' : 'line', id, from: s.id, lang: s.lang, ...part }) });
+    const rec = this.remember(this.record({ id, from: s.id, lang: s.lang, voice: s.gender, native: reply, meaning }));
     await this.deliver(rec, near, options);
   }
 
@@ -403,7 +452,7 @@ export class Room {
 
       // The others hear the real recording. Those with Live translation on also hear it in their own language.
       const id = ++this.lineId;
-      const rec = { id, lang, voice: player.voice, native: heard, recording: audio ? Buffer.from(audio).toString('base64') : null, byPlayer: true, heardBy: new Set(), kept: new Map(), open: () => !this.closed, wrap: (part) => ({ type: 'audio' in part ? 'audio' : 'line', id, from: player.id, lang, ...part }) };
+      const rec = this.record({ id, from: player.id, lang, voice: player.voice, native: heard, recording: audio ? Buffer.from(audio).toString('base64') : null, byPlayer: true });
       const others = () => this.online.filter((p) => p !== player);
       const langs = [...new Set(others().filter((p) => p.live && p.lang !== lang).map((p) => p.lang))];
       const jobs = Promise.allSettled(langs.map((to) => timed('translate', this.translated(rec, to))));
@@ -493,9 +542,14 @@ export class Room {
   hunt() {
     if (this.phase !== 'brief') return;
     this.setPhase('hunt', this.timing.hunt, () => this.accuseNow());
+    this.reminders();
+  }
+
+  reminders() {
     clearTimeout(this.halfTimer); clearTimeout(this.lastTimer);
-    this.halfTimer = setTimeout(() => this.phase === 'hunt' && this.tte(LINES.half), this.timing.hunt / 2);
-    if (this.timing.hunt > 120_000) this.lastTimer = setTimeout(() => this.phase === 'hunt' && this.tte(LINES.last(this.station)), this.timing.hunt - 60_000);
+    const at = (ms, text) => { const wait = this.startedAt + ms - Date.now(); return wait > 0 ? setTimeout(() => this.phase === 'hunt' && this.tte(text), wait) : null; };
+    this.halfTimer = at(this.timing.hunt / 2, LINES.half);
+    if (this.timing.hunt > 120_000) this.lastTimer = at(this.timing.hunt - 60_000, LINES.last(this.station));
   }
 
   accuseNow() {
@@ -534,7 +588,7 @@ export class Room {
 
   close() {
     this.closed = true;
-    for (const t of [this.phaseTimer, this.halfTimer, this.lastTimer]) clearTimeout(t);
+    for (const t of [this.phaseTimer, this.halfTimer, this.lastTimer, this.keeping]) clearTimeout(t);
     for (const p of this.players) clearTimeout(p.goneTimer);
   }
 }

@@ -1,51 +1,19 @@
 import { createServer } from 'node:http';
-import { createHash, randomInt } from 'node:crypto';
-import { createReadStream, readdirSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
-import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { gzip } from 'node:zlib';
+import { randomBytes, randomInt } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { LANGUAGES } from './languages.js';
 import { Room } from './room.js';
+import { createSeal } from './seal.js';
 
-const PUBLIC = new URL('../public/', import.meta.url);
-const THREE = new URL('../node_modules/three/', import.meta.url);
-const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', json: 'application/json; charset=utf-8', glb: 'model/gltf-binary', webp: 'image/webp', woff2: 'font/woff2', mp3: 'audio/mpeg' };
-const BIG = new Set(['glb', 'webp', 'woff2', 'mp3']); // already compressed, so sent straight from the disk
-// Only these files are ever served.
-const FILES = { '/': [new URL('index.html', PUBLIC), 'html'] };
-for (const entry of readdirSync(PUBLIC, { recursive: true, withFileTypes: true })) {
-  const type = entry.name.split('.').at(-1);
-  if (!entry.isFile() || !TYPES[type] || type === 'html') continue;
-  const path = relative(fileURLToPath(PUBLIC), join(entry.parentPath, entry.name)).replaceAll('\\', '/');
-  FILES[`/${path}`] = [new URL(path, PUBLIC), type];
-}
-for (const f of ['three.module.js', 'three.core.js']) FILES[`/vendor/${f}`] = [new URL(`build/${f}`, THREE), 'js'];
-for (const f of ['loaders/GLTFLoader', 'utils/BufferGeometryUtils', 'utils/SkeletonUtils', 'libs/meshopt_decoder.module', 'geometries/RoundedBoxGeometry',
-  ...['EffectComposer', 'Pass', 'ShaderPass', 'MaskPass', 'OutputPass'].map((n) => `postprocessing/${n}`),
-  ...['CopyShader', 'OutputShader'].map((n) => `shaders/${n}`)]) FILES[`/vendor/addons/${f}.js`] = [new URL(`examples/jsm/${f}.js`, THREE), 'js'];
-FILES['/vendor/n8ao.js'] = [new URL('../node_modules/n8ao/dist/N8AO.js', import.meta.url), 'js'];
-const zip = promisify(gzip);
-const ready = new Map();
-// Compresses each file once, and again only if it changes on disk.
-async function load(url) {
-  const { mtimeMs } = await stat(url);
-  const kept = ready.get(url.href);
-  if (kept?.mtimeMs === mtimeMs) return kept;
-  let body = await readFile(url);
-  // The three.js add-ons import 'three' by name. Browsers need the address.
-  if (/\/(examples\/jsm|n8ao)\//.test(url.pathname)) body = Buffer.from(body.toString().replace(/from ?(['"])three\1/g, "from '/vendor/three.module.js'").replace(/from ?(['"])three\/examples\/jsm\//g, 'from $1/vendor/addons/').replace('from "postprocessing"', 'from "/vendor/addons/postprocessing/Pass.js"'));
-  const file = { mtimeMs, body, zipped: await zip(body), tag: `"${createHash('sha256').update(body).digest('base64url').slice(0, 20)}"` };
-  ready.set(url.href, file);
-  return file;
-}
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const MAX_ROOMS = 200;
 const MAX_AUDIO = 2_000_000;
+const IDLE = 15 * 60_000;
 
-export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {} }) {
+// `serve` sends the page itself. `path` is where the live connection is, or null for any address.
+// `swapAfter` is for hosts that cut every connection after a while: the browser is asked to move to a new one before that.
+export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, serve, path = '/ws', secret = randomBytes(32), swapAfter = 0 }) {
+  const seal = createSeal(secret);
   const rooms = new Map();
   let day = '';
   let used = 0;
@@ -55,48 +23,36 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {} }) 
     return ++used <= maxPerDay;
   };
 
-  const http = createServer(async (req, res) => {
+  const http = createServer((req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     if (path === '/health') return res.end('ok');
-    const file = FILES[path];
-    if (req.method !== 'GET' || !file) { res.statusCode = 404; return res.end('Not found'); }
-    try {
-      res.setHeader('Content-Type', TYPES[file[1]]);
-      if (BIG.has(file[1])) {
-        const { size, mtimeMs } = await stat(file[0]);
-        const tag = `"${size.toString(36)}-${Math.round(mtimeMs).toString(36)}"`;
-        res.setHeader('Cache-Control', 'public, max-age=86400');
-        res.setHeader('ETag', tag);
-        if (req.headers['if-none-match'] === tag) { res.statusCode = 304; return res.end(); }
-        res.setHeader('Content-Length', size);
-        return createReadStream(file[0]).on('error', () => res.destroy()).pipe(res);
-      }
-      const { body, zipped, tag } = await load(file[0]);
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ws: wss: blob: data:; img-src 'self' data: blob:; frame-ancestors 'none'");
-      res.setHeader('ETag', tag);
-      res.setHeader('Vary', 'Accept-Encoding');
-      if (req.headers['if-none-match'] === tag) { res.statusCode = 304; return res.end(); }
-      if (!/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) return res.end(body);
-      res.setHeader('Content-Encoding', 'gzip');
-      res.end(zipped);
-    } catch (err) {
-      log('static file failed', err.message);
-      res.statusCode = 500;
-      res.end('Error');
-    }
+    if (serve) return serve(req, res, path, log);
+    res.statusCode = 404; res.end('Not found');
   });
 
-  const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: MAX_AUDIO });
+  const wss = new WebSocketServer({ server: http, path, maxPayload: MAX_AUDIO });
 
   function newRoom() {
     if (rooms.size >= MAX_ROOMS) return null;
     let code;
     do { code = Array.from({ length: 5 }, () => CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join(''); } while (rooms.has(code));
-    const room = new Room(code, { sarvam, timing, budget, log: (...a) => log(code, ...a) });
+    const room = new Room(code, options(code));
     rooms.set(code, room);
     return room;
+  }
+  const options = (code) => ({ sarvam, timing, budget, seal: seal.close, log: (...a) => log(code, ...a) });
+
+  // The browser keeps a sealed copy of its ride. If this server does not know the ride, or knows an older version of it, the copy is used.
+  function resume(msg, send) {
+    const code = String(msg.code); const token = String(msg.token); let room = rooms.get(code);
+    const save = msg.save ? seal.open(msg.save) : null;
+    const mine = save?.code === code && save.players[0].token === token;
+    const known = room?.players.some((p) => p.token === token);
+    if (mine && (!known || save.rev > room.rev) && (room || rooms.size < MAX_ROOMS)) {
+      room?.close(); room = new Room(code, { ...options(code), save }); rooms.set(code, room); log(code, 'ride brought back');
+    }
+    const player = room?.resume(token, send);
+    return player ? { room, player } : null;
   }
 
   wss.on('connection', (ws) => {
@@ -138,10 +94,9 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {} }) 
 
       if (!player) {
         if (msg.type === 'resume') {
-          const found = rooms.get(String(msg.code));
-          const back = found?.resume(String(msg.token), send);
+          const back = resume(msg, send);
           if (!back) return send({ type: 'expired' });
-          room = found; player = back;
+          ({ room, player } = back);
           joined();
           return send(room.view(player));
         }
@@ -159,6 +114,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {} }) 
         return send(room.view(player));
       }
 
+      room.touched = now;
       switch (msg.type) {
         case 'move': return room.move(player, msg);
         case 'voice':
@@ -180,7 +136,16 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {} }) 
       }
     });
 
-    ws.on('close', () => { if (player) room.disconnect(player, send); });
+    // In the lobby it moves early, so that the introductions and the murder fit into one connection.
+    const born = Date.now();
+    const mover = swapAfter && setInterval(() => {
+      const age = Date.now() - born;
+      if (!player) return age > swapAfter && ws.close();
+      if (Date.now() - room.touched > IDLE) { send({ type: 'expired' }); room.leave(player); player = null; return ws.close(); }
+      if (age > (room.phase === 'lobby' ? swapAfter / 4 : swapAfter) && room.calm) send({ type: 'swap', save: room.pack() });
+    }, Math.min(1500, swapAfter / 4));
+
+    ws.on('close', () => { clearInterval(mover); if (player) room.disconnect(player, send); });
   });
 
   const heartbeat = setInterval(() => {

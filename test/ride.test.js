@@ -4,13 +4,15 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
+import { serveFile } from '../server/files.js';
 import { LANGUAGES } from '../server/languages.js';
 import { answer, applyStory, clueCards, leads, plot, questionsFor, solution, topicsFor } from '../server/mystery.js';
 import { createMockSarvam, createSarvam, languageOf } from '../server/sarvam.js';
+import { createSeal } from '../server/seal.js';
 import { collect, holes } from '../tools/words.js';
 
-async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay } = {}) {
-  const app = createApp({ sarvam, timing: { intro: 3000, dark: 20, ...timing }, maxPerDay });
+async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay, ...more } = {}) {
+  const app = createApp({ sarvam, timing: { intro: 3000, dark: 20, ...timing }, maxPerDay, serve: serveFile, ...more });
   app.http.listen(0);
   await once(app.http, 'listening');
   t.after(() => { for (const c of app.wss.clients) c.terminate(); app.http.close(); });
@@ -70,6 +72,7 @@ test('in 2000 random cases exactly one person fits, and every clue card is true'
   for (let i = 0; i < 2000; i++) {
     const c = plot(); const ids = c.suspects.map((s) => s.id); const cards = clueCards(c);
     assert.equal(ids.length, 5);
+    assert.deepEqual(JSON.parse(JSON.stringify(c)), (({ person, ...rest }) => rest)(c), 'a case can be saved'); assert.deepEqual(clueCards(c), cards, 'and gives the same cards again');
     assert.equal(new Set(c.suspects.map((s) => s.name)).size, 5, 'nobody shares a name');
     assert.equal(new Set(c.suspects.map((s) => s.model)).size, 5);
     assert.equal(new Set(c.suspects.map((s) => s.lang)).size, 5, 'everybody comes from another state');
@@ -337,6 +340,52 @@ test('a dropped detective comes back to the same case', async (t) => {
   await wrong.message('refusal', (m) => m.type === 'expired');
 });
 
+test('a ride moves to another server with everything in it, and the sealed copy gives nothing away', async (t) => {
+  const secret = 'the same secret'; const [one, two] = [await station(t, { secret }), await station(t, { secret })];
+  const [a] = await one.crew('hi-IN'); await one.investigate([a]);
+  const c = one.caseOf(a); const s = c.suspects.find((x) => x.lang !== 'hi-IN');
+  await ask(a, s.id, 'where'); a.send({ type: 'look', thing: 'body' });
+  await a.message('the clue', (m) => m.type === 'clue');
+  await new Promise((r) => setTimeout(r, 400));
+  const { save } = a.got.findLast((m) => m.type === 'save'); const before = a.state;
+  const line = a.got.findLast((m) => m.type === 'line' && m.from === s.id);
+  assert.ok(save.length < 40_000, `${save.length} letters`);
+  for (const word of [c.killer, s.name, 'killer']) assert.ok(!Buffer.from(save, 'base64').toString('latin1').includes(`"${word}"`));
+
+  const b = await two.detective({ type: 'resume', code: a.code, token: a.token, save });
+  await b.until('the ride', () => b.state);
+  const same = ({ now, players, ...v }) => v;
+  assert.deepEqual(same(b.state), same(before));
+  assert.equal(two.caseOf(b).killer, c.killer);
+  b.send({ type: 'live', on: true, ids: [line.id] });
+  await b.message('an old line can still be translated', (m) => m.type === 'line' && m.id === line.id && m.text);
+  await ask(b, s.id, 'saw');
+  b.send({ type: 'accuse', target: c.killer }); await b.phase('reveal'); assert.equal(b.state.result.caught, true);
+
+  // Back on the first server, the newer copy wins over what it remembers.
+  await new Promise((r) => setTimeout(r, 400));
+  const back = await one.detective({ type: 'resume', code: a.code, token: a.token, save: b.got.findLast((m) => m.type === 'save').save });
+  await back.phase('reveal');
+  // An older copy does not undo anything.
+  const again = await one.detective({ type: 'resume', code: a.code, token: a.token, save });
+  await again.phase('reveal');
+  for (const bad of ['', 'AAAA', save.slice(0, -8), `B${save.slice(1)}`, createSeal('another secret').close({ code: a.code, players: [{ token: a.token }] })]) {
+    const p = await two.detective({ type: 'resume', code: 'ZZZZZ', token: a.token, save: bad }); await p.message('refusal', (m) => m.type === 'expired');
+  }
+});
+
+test('a host that cuts connections gets a new one in time, but never while somebody is speaking', async (t) => {
+  const mock = createMockSarvam(); let slow = 0;
+  const sarvam = { ...mock, speak: async (...a) => { if (slow) await new Promise((r) => setTimeout(r, slow)); return mock.speak(...a); } };
+  const { crew, investigate, caseOf } = await station(t, { sarvam, swapAfter: 400 });
+  const [a] = await crew('en-IN'); await investigate([a]);
+  slow = 500; a.got.length = 0;
+  a.send({ type: 'ask', to: caseOf(a).suspects[0].id, topic: 'where' });
+  await a.message('finished', (m) => m.type === 'sent');
+  assert.ok(!a.got.slice(0, a.got.findIndex((m) => m.type === 'audio')).some((m) => m.type === 'swap'));
+  await a.message('the swap', (m) => m.type === 'swap' && m.save);
+});
+
 test('a full train and a wrong code are refused, and the daily limit holds', async (t) => {
   const { crew, detective } = await station(t, { maxPerDay: 1 });
   const [a] = await crew('en-IN', 'hi-IN', 'hi-IN', 'hi-IN');
@@ -405,7 +454,7 @@ test('each risk has its own limit, and a missing answer blocks the message', asy
   assert.equal(await ask({ threat: undefined }), 'threat');
 });
 test('the page and every script it needs are served, and nothing else', async (t) => {
-  const { http } = createApp({ sarvam: createMockSarvam() });
+  const { http } = createApp({ sarvam: createMockSarvam(), serve: serveFile });
   await new Promise((done) => http.listen(0, done));
   t.after(() => http.close());
   const base = `http://localhost:${http.address().port}`;
