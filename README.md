@@ -36,7 +36,7 @@ Tests build 2,000 random cases and check that exactly one person fits, and follo
 
 Built for the Sarvam Year-End Hackathon, Open Initiative track.
 
-> **Status: day 2.** Online on Vercel. A full case played with real Sarvam answers in Hindi, and shorter rides in Gujarati and English, at phone and laptop size. Voices start 1 to 2 seconds after a question. Not tried yet: real phones.
+> **Status: day 2.** Online on Vercel, where a Gujarati case was played from boarding to the verdict, past the five-minute limit. A full case played with real Sarvam answers in Hindi, and shorter rides in Gujarati and English, at phone and laptop size. Voices start 1 to 2 seconds after a question. Not tried yet: real phones.
 
 ## Run it
 

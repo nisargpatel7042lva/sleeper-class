@@ -33,7 +33,7 @@ export class Stage {
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     const s = this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.05, 900);
-    this.me = { x: 6.7, z: 0.6, r: Math.PI / 2, pitch: -0.04 }; this.keys = new Set(); this.stick = { x: 0, y: 0 };
+    this.me = { x: 6.7, z: 0.6, r: Math.PI / 2, pitch: -0.04 }; this.good = { ...this.me }; this.t = 0; this.keys = new Set(); this.stick = { x: 0, y: 0 };
     this.world = new World(s); this.coach = new Coach(s);
     this.people = new Map(); this.watch = v(0, 0, 0);
     this.sky = new THREE.HemisphereLight('#cfe0ff', '#4a4038', 0.2); this.moon = new THREE.DirectionalLight('#8fa8ff', 0.3); this.moon.position.set(2, 5, -7);
@@ -368,7 +368,7 @@ export class Stage {
   }
 
   frame() {
-    this.timer.update(); const dt = Math.min(0.1, this.timer.getDelta()); this.t = (this.t ?? 0) + dt; const now = performance.now();
+    this.timer.update(); const dt = Math.min(0.1, this.timer.getDelta()); this.t += dt; const now = performance.now();
     if (this.before) { const f = this.before; this.before = null; f(); return; }
     if (this.shots?.length && !this.shooting) { this.shooting = true; this.takePicture(this.shots.shift()); }
     this.step(dt); this.view(dt);
