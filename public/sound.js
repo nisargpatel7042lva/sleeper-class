@@ -1,4 +1,5 @@
 // The sound of the train, made from noise and a few tones. It goes quiet whenever somebody talks.
+import { download } from './again.js';
 export function trainSound(ctx) {
   const out = ctx.createGain(); out.gain.value = 0; out.connect(ctx.destination);
   const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -30,7 +31,7 @@ export function trainSound(ctx) {
   }, 150);
 
   // The scream is loaded early, so that it is ready when the lights go out. `coach` is how a long metal coach echoes.
-  let scream = null; fetch('/sounds/scream.mp3').then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((b) => { scream = b; }).catch((err) => console.warn('No scream', err));
+  let scream = null; download('/sounds/scream.mp3').then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((b) => { scream = b; }).catch((err) => console.warn('No scream', err));
   const coach = ctx.createBuffer(2, ctx.sampleRate * 1.3, ctx.sampleRate);
   for (let c = 0; c < 2; c++) { const d = coach.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3.2; }
 

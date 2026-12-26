@@ -43,8 +43,13 @@ function toast(content, { image, onclick, ms = 6000 } = {}) {
 // ---- the 3D train. Without it the notebook still plays the whole game. ----
 
 let stage = null; let places = []; let near = null;
-const loading = import('./scene/index.js').then(async ({ Stage, PLACES }) => {
-  places = PLACES;
+// A script that did not arrive cannot be asked for again on the same page, so the page is loaded once more.
+const scripts = import('./scene/index.js').catch((err) => {
+  const tries = Number(sessionStorage.getItem('tries') ?? 0); if (tries >= 3) throw err;
+  sessionStorage.setItem('tries', tries + 1); return new Promise(() => { setTimeout(() => location.reload(), 1200); });
+});
+const loading = scripts.then(async ({ Stage, PLACES }) => {
+  sessionStorage.removeItem('tries'); places = PLACES;
   stage = new Stage($('scene'), { near: (id) => { near = id; }, marks: drawMarks, moved: () => { if (!$('map').hidden) closeMap(); }, place: showPlace, pick, move: (x, z, r) => { if (state && state.phase !== 'reveal') send({ type: 'move', x, z, r }); }, thunder: () => sound?.thunder() });
   window.stage = stage;
   await stage.ready; stage.attract();
@@ -55,7 +60,7 @@ const loading = import('./scene/index.js').then(async ({ Stage, PLACES }) => {
 const pictures = new Map();
 function photo(kind, name, className = '') {
   const img = el('img', { alt: '', className }); const key = `${kind}|${name}`;
-  if (!pictures.has(key)) pictures.set(key, loading.then(() => stage?.snap(kind, name)).catch(() => null));
+  if (!pictures.has(key)) pictures.set(key, loading.then(() => stage?.snap(kind, name)).catch(() => { pictures.delete(key); return null; }));
   pictures.get(key).then((src) => { if (src) img.src = src; });
   return img;
 }

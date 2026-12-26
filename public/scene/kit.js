@@ -4,6 +4,7 @@ import { GLTFLoader } from '/vendor/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from '/vendor/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from '/vendor/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from '/vendor/addons/geometries/RoundedBoxGeometry.js';
+import { again } from '../again.js';
 export { THREE };
 
 export const isPhone = matchMedia('(pointer: coarse)').matches;
@@ -11,13 +12,14 @@ const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const files = new Map();
 // Loads a ready-made model once, however often it is used.
 export function model(path) {
-  if (!files.has(path)) files.set(path, gltf.loadAsync(`/models/${path}.glb`));
+  if (!files.has(path)) files.set(path, again(() => gltf.loadAsync(`/models/${path}.glb`)));
   return files.get(path);
 }
 
 const textures = new THREE.TextureLoader();
 const texture = (name, color) => {
-  const t = textures.load(`/models/surfaces/${name}.webp`);
+  const t = new THREE.Texture();
+  again(() => textures.loadAsync(`/models/surfaces/${name}.webp`)).then((got) => { t.image = got.image; t.needsUpdate = true; }).catch((err) => console.warn('surface', name, err));
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = isPhone ? 2 : 8;
   if (color) t.colorSpace = THREE.SRGBColorSpace;
   return t;
