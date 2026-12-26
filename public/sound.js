@@ -29,6 +29,11 @@ export function trainSound(ctx) {
     }
   }, 150);
 
+  // The scream is loaded early, so that it is ready when the lights go out. `coach` is how a long metal coach echoes.
+  let scream = null; fetch('/sounds/scream.mp3').then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).then((b) => { scream = b; }).catch((err) => console.warn('No scream', err));
+  const coach = ctx.createBuffer(2, ctx.sampleRate * 1.3, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = coach.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 3.2; }
+
   function tone(freqs, start, length, type, loud) {
     const g = ctx.createGain(); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1500;
     g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(loud, start + 0.06); g.gain.setValueAtTime(loud, start + length * 0.7); g.gain.linearRampToValueAtTime(0, start + length);
@@ -44,15 +49,15 @@ export function trainSound(ctx) {
   }
   return {
     thunder() { const t = ctx.currentTime + 0.35 + Math.random() * 0.8; rush(t, 2.6, 190, 2.6, 0.12); rush(t + 0.5, 2.2, 120, 2, 0.3); },
-    // A film scream, more funny than frightening.
+    // A struggle in the dark, then a recorded scream that echoes down the coach.
     scream() {
-      const t = ctx.currentTime + 0.05; rush(t, 0.35, 320, 3);
-      const o = ctx.createOscillator(); const wobble = ctx.createOscillator(); const depth = ctx.createGain(); const g = ctx.createGain();
-      o.type = 'sawtooth'; o.frequency.setValueAtTime(520, t + 0.4); o.frequency.exponentialRampToValueAtTime(1050, t + 0.62); o.frequency.setValueAtTime(1050, t + 1.1); o.frequency.exponentialRampToValueAtTime(430, t + 1.9);
-      wobble.frequency.value = 7.5; depth.gain.value = 38; wobble.connect(depth).connect(o.frequency);
-      g.gain.setValueAtTime(0, t + 0.4); g.gain.linearRampToValueAtTime(0.32, t + 0.5); g.gain.setValueAtTime(0.32, t + 1.3); g.gain.linearRampToValueAtTime(0, t + 1.95);
-      for (const [freq, q] of [[1150, 5], [2700, 7]]) { const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; o.connect(f).connect(g); }
-      g.connect(out); for (const n of [o, wobble]) { n.start(t + 0.4); n.stop(t + 2); }
+      const t = ctx.currentTime + 0.05; rush(t, 0.3, 340, 3.2, 0.01); rush(t + 0.42, 0.35, 240, 3.6, 0.01);
+      if (!scream || muted) return;
+      const s = ctx.createBufferSource(); s.buffer = scream; s.playbackRate.value = 0.9; const near = ctx.createGain(); near.gain.value = 0.85;
+      const far = ctx.createConvolver(); far.buffer = coach; const tail = ctx.createGain(); tail.gain.value = 0.7;
+      s.connect(near).connect(ctx.destination); s.connect(far).connect(tail).connect(ctx.destination); s.start(t + 0.85);
+      out.gain.setTargetAtTime(0.06, t + 0.8, 0.05); out.gain.setTargetAtTime(0.3, t + 1.72, 0.08); // the train is drowned out for a moment
+      rush(t + 1.75, 0.6, 170, 3.4, 0.01); // somebody falls
     },
     // Dun, dun, DUNNN.
     sting() { const t = ctx.currentTime + 0.05; tone([147, 220, 294], t, 0.32, 'sawtooth', 0.15); tone([139, 208, 277], t + 0.42, 0.32, 'sawtooth', 0.15); tone([98, 147, 185, 233], t + 0.84, 1.7, 'sawtooth', 0.17); },

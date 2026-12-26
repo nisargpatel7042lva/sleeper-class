@@ -128,7 +128,7 @@
  "{name} has been murdered": "{name} খুন হয়েছেন",
  "It happened in the six minutes when the lights were out. All the doors are locked, so the murderer is still on this train.": "আলো নিভে যাওয়ার ছয় মিনিটের মধ্যে এটি ঘটেছে। সব দরজা তালাবদ্ধ, তাই খুনি এখনও এই ট্রেনে আছে।",
  "Search the train. A label floats over everything you can use. Tap it.": "ট্রেনে খুঁজুন। আপনি যা যা ব্যবহার করতে পারবেন তার ওপর একটা লেবেল ভেসে উঠবে। ওটাতে ট্যাপ করুন।",
- "Question the five passengers. Each speaks another language, and your phone translates.": "পাঁচজন যাত্রীকে প্রশ্ন করুন। প্রত্যেকে আলাদা ভাষায় কথা বলে, আর আপনার ফোন অনুবাদ করে দেবে।",
+ "Question the five passengers. Each speaks another language. Tap Live translation to understand them.": "পাঁচজন যাত্রীকে প্রশ্ন করুন। প্রত্যেকে অন্য ভাষায় কথা বলে। তাদের কথা বুঝতে লাইভ ট্রান্সলেশনে ট্যাপ করুন।",
  "Not sure? The card at the top always tells you what to try next.": "নিশ্চিত নন? ওপরের কার্ডে সবসময় লেখা থাকে এরপর কী চেষ্টা করতে হবে।",
  "Accuse the murderer in your notebook before {station}.": "{station}-এর আগে আপনার নোটবুকে খুনির নাম লিখুন।",
  "Start the investigation": "তদন্ত শুরু করুন",

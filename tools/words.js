@@ -16,7 +16,7 @@ export async function collect() {
   const take = (text, pattern) => { for (const m of text.matchAll(pattern)) found.add(unquote(m[1] ?? m[2])); };
   take(html, /data-t(?:-label)?="([^"]+)"/g);
   take(app, /\bt\((?:'((?:[^'\\]|\\.)+)'|"((?:[^"\\]|\\.)+)")/g);
-  for (const name of ['THING', 'PLACE', 'short']) take(app.match(new RegExp(`const ${name} = \\{([^}]+)\\}`))[1], /: '((?:[^'\\]|\\.)+)'/g);
+  for (const name of ['THING', 'PLACE', 'SHORT']) take(app.match(new RegExp(`const ${name} = \\{([^}]+)\\}`))[1], /: '((?:[^'\\]|\\.)+)'/g);
   for (const file of [room, server]) take(file, /(?:error: |problem\()(?:'((?:[^'\\]|\\.)+)'|"((?:[^"\\]|\\.)+)")/g);
   return [...found];
 }

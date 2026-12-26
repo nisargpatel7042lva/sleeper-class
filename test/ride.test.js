@@ -6,7 +6,7 @@ import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
 import { LANGUAGES } from '../server/languages.js';
 import { answer, applyStory, clueCards, leads, plot, questionsFor, solution, topicsFor } from '../server/mystery.js';
-import { createMockSarvam, createSarvam } from '../server/sarvam.js';
+import { createMockSarvam, createSarvam, languageOf } from '../server/sarvam.js';
 import { collect, holes } from '../tools/words.js';
 
 async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay } = {}) {
@@ -42,7 +42,7 @@ async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay } = {
   async function crew(...langs) {
     const all = [];
     for (const [i, lang] of langs.entries()) {
-      const p = await detective({ type: 'join', name: ['Asha', 'Bala', 'Chitra', 'Dev'][i], lang, voice: i % 2 ? 'male' : 'female', code: all[0]?.code });
+      const p = await detective({ type: 'join', name: ['Asha', 'Bala', 'Chitra', 'Dev'][i], lang, voice: i % 2 ? 'male' : 'female', live: true, code: all[0]?.code });
       await p.until('joined', () => p.id && p.state);
       all.push(p);
     }
@@ -166,7 +166,7 @@ test('two detectives share clues, each in their own language', async (t) => {
   }
   a.send({ type: 'voice', mime: 'audio/webm;codecs=opus' });
   a.send(Buffer.alloc(1234));
-  assert.equal((await b.message('Tamil line', (m) => m.type === 'line' && m.from === a.id)).text, '[ta] (1234 bytes of speech)');
+  assert.equal((await b.message('Tamil line', (m) => m.type === 'line' && m.from === a.id && m.text)).text, '[ta] (1234 bytes of speech)');
 });
 
 test('every passenger speaks their own language, and the phone translates both ways', async (t) => {
@@ -188,6 +188,55 @@ test('every passenger speaks their own language, and the phone translates both w
   assert.ok((await a.message('the question on the phone', (m) => m.own && m.native)).native.startsWith(tag));
   assert.ok((await a.message('the answer', (m) => m.type === 'line' && m.from === s.id && m.text)).native.startsWith(tag));
   assert.deepEqual(a.got.filter((m) => m.type === 'audio' && ['ask', 'native'].includes(m.part)).map((m) => m.part), ['ask', 'native'], 'the question is heard before the answer');
+});
+
+test('without Live translation everybody is heard in their own language, until a detective asks for it', async (t) => {
+  const { crew, investigate, caseOf } = await station(t);
+  const [a, b] = await crew('en-IN', 'hi-IN');
+  for (const p of [a, b]) p.send({ type: 'live', on: false });
+  await investigate([a, b]);
+  const s = caseOf(a).suspects[0];
+  a.send({ type: 'move', x: 0, z: 0, r: 0 }); b.send({ type: 'move', x: 8, z: 0, r: 0 });
+  a.got.length = 0; b.got.length = 0;
+  a.send({ type: 'ask', to: s.id, topic: 'where' });
+  await a.message('the answer aloud', (m) => m.type === 'audio' && m.from === s.id && m.part === 'native');
+  await a.message('finished', (m) => m.type === 'sent');
+  const line = a.got.find((m) => m.type === 'line' && m.from === s.id);
+  assert.ok(line.native.startsWith(`[${s.lang.slice(0, 2)}]`) && !line.text);
+  assert.ok(!a.got.some((m) => m.part === 'phone' || m.part === 'ask'));
+  b.send({ type: 'live', on: true, ids: [line.id] }); // b stood too far away to have heard it
+  a.send({ type: 'live', on: true, ids: [`hello-${s.id}`, 999, null, line.id] });
+  assert.ok((await a.message('the translation', (m) => m.type === 'line' && m.id === line.id && m.text)).text.startsWith('[en]'));
+  await a.message('the hello, translated afterwards', (m) => m.type === 'hello' && m.id === s.id && m.text);
+  await a.message('the translation aloud', (m) => m.type === 'audio' && m.id === line.id && m.part === 'phone');
+  assert.ok(!b.got.some((m) => m.id === line.id));
+});
+
+test('a detective may speak any language, and friends hear the recording itself', async (t) => {
+  const mock = createMockSarvam(); const asked = [];
+  const sarvam = { ...mock, transcribe: async () => ({ text: 'તમે ક્યાં હતા?', lang: 'gu-IN' }), translate: async (x, from, to) => { asked.push([from, to]); return mock.translate(x, from, to); } };
+  const { crew, investigate, caseOf } = await station(t, { sarvam });
+  const [a, b] = await crew('en-IN', 'hi-IN');
+  b.send({ type: 'live', on: false });
+  await investigate([a, b]);
+  a.send({ type: 'voice', mime: 'audio/webm' }); a.send(Buffer.from('a real voice'));
+  const heard = await b.message('the recording', (m) => m.type === 'audio' && m.from === a.id);
+  assert.equal(Buffer.from(heard.audio, 'base64').toString(), 'a real voice');
+  const line = b.got.find((m) => m.type === 'line' && m.from === a.id);
+  assert.deepEqual([line.native, line.text], ['તમે ક્યાં હતા?', undefined]);
+  await a.message('sent', (m) => m.type === 'sent');
+  const s = caseOf(a).suspects.find((x) => x.lang !== 'gu-IN');
+  a.send({ type: 'voice', mime: 'audio/webm', to: s.id }); a.send(Buffer.from('a question'));
+  assert.equal((await a.message('own words stay as they were', (m) => m.own && m.to === s.id)).text, 'તમે ક્યાં હતા?');
+  await a.message('the phone asks', (m) => m.own && m.native);
+  assert.ok(asked.some(([from, to]) => from === 'gu-IN' && to === s.lang));
+});
+
+test('typed words show their own language', () => {
+  assert.equal(languageOf('तुम कहाँ थे?', 'en-IN'), 'hi-IN');
+  assert.equal(languageOf('तुम्ही कुठे होतात?', 'mr-IN'), 'mr-IN');
+  assert.equal(languageOf('tum kahan the?', 'hi-IN'), 'hi-IN');
+  assert.equal(languageOf('નમસ્તે', 'hi-IN'), 'gu-IN');
 });
 
 test('nobody needs a translator for their own language', async (t) => {
@@ -232,8 +281,8 @@ test('unsafe messages and phone numbers never reach the other detectives', async
     await a.message('finished', (m) => m.type === 'sent');
   }
   a.send({ type: 'text', text: 'namaste' });
-  await b.message('safe line', (m) => m.type === 'line' && m.text.includes('namaste'));
-  assert.equal(b.got.filter((m) => m.type === 'line').length, 1);
+  await b.message('safe line', (m) => m.type === 'line' && m.text?.includes('namaste'));
+  assert.equal(new Set(b.got.filter((m) => m.type === 'line').map((m) => m.id)).size, 1);
 });
 
 test('nothing is delivered when the safety check is down', async (t) => {
@@ -260,8 +309,8 @@ test('a listener still sees the words when their voice or translation fails', as
   const { crew } = await station(t, { sarvam });
   const [a, b, c] = await crew('en-IN', 'ta-IN', 'bn-IN');
   a.send({ type: 'text', text: 'hello' });
-  assert.equal((await b.message('line', (m) => m.type === 'line')).untranslated, true);
-  assert.equal((await c.message('line', (m) => m.type === 'line')).text, '[bn] hello');
+  assert.equal((await b.message('line', (m) => m.type === 'line' && m.text)).untranslated, true);
+  assert.equal((await c.message('line', (m) => m.type === 'line' && m.text)).text, '[bn] hello');
 });
 
 test('the train always arrives, even if nobody does anything', async (t) => {
@@ -303,7 +352,7 @@ test('the Sarvam client sends the documented requests and retries only when it h
   const calls = [];
   const said = (content) => ({ choices: [{ message: { content }, finish_reason: 'stop' }] });
   const replies = [
-    [503, { error: 'busy' }], [200, { transcript: ' નમસ્તે ' }],
+    [503, { error: 'busy' }], [200, { transcript: ' નમસ્તે ', language_code: 'gu-IN', language_probability: 0.97 }],
     [200, said('வணக்கம்')], [200, { audios: ['QUJD'] }], [403, { error: 'bad key' }],
   ];
   const fetchImpl = async (url, init) => {
@@ -312,7 +361,7 @@ test('the Sarvam client sends the documented requests and retries only when it h
     return new Response(JSON.stringify(body), { status });
   };
   const s = createSarvam('test-key', { fetchImpl });
-  assert.equal(await s.transcribe(Buffer.from('x'), 'audio/webm;codecs=opus', 'gu-IN'), 'નમસ્તે');
+  assert.deepEqual(await s.transcribe(Buffer.from('x'), 'audio/webm;codecs=opus', 'gu-IN'), { text: 'નમસ્તે', lang: 'gu-IN' });
   assert.equal(calls.length, 2);
   assert.equal(calls[1].init.body.get('model'), 'saaras:v4');
   assert.equal(calls[1].init.body.get('file').type, 'audio/webm');

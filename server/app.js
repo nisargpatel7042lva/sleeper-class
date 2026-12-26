@@ -12,8 +12,8 @@ import { Room } from './room.js';
 
 const PUBLIC = new URL('../public/', import.meta.url);
 const THREE = new URL('../node_modules/three/', import.meta.url);
-const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', json: 'application/json; charset=utf-8', glb: 'model/gltf-binary', webp: 'image/webp', woff2: 'font/woff2' };
-const BIG = new Set(['glb', 'webp', 'woff2']); // already compressed, so sent straight from the disk
+const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', json: 'application/json; charset=utf-8', glb: 'model/gltf-binary', webp: 'image/webp', woff2: 'font/woff2', mp3: 'audio/mpeg' };
+const BIG = new Set(['glb', 'webp', 'woff2', 'mp3']); // already compressed, so sent straight from the disk
 // Only these files are ever served.
 const FILES = { '/': [new URL('index.html', PUBLIC), 'html'] };
 for (const entry of readdirSync(PUBLIC, { recursive: true, withFileTypes: true })) {
@@ -152,7 +152,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {} }) 
         const voice = msg.voice === 'female' ? 'female' : 'male';
         const target = msg.code ? rooms.get(String(msg.code).trim().toUpperCase()) : newRoom();
         if (!target) return problem(msg.code ? 'No ride has that code. Check it and try again.' : 'All trains are full right now. Try again soon.');
-        const result = target.add({ name, lang: msg.lang, voice }, send);
+        const result = target.add({ name, lang: msg.lang, voice, live: msg.live === true }, send);
         if (result.error) return problem(result.error);
         room = target; player = result.player;
         joined();
@@ -170,6 +170,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {} }) 
         }
         case 'ask': return talk({ topic: String(msg.topic) }, String(msg.to));
         case 'look': return room.look(player, String(msg.thing));
+        case 'live': return room.setLive(player, msg.on === true, Array.isArray(msg.ids) ? msg.ids : []);
         case 'hint': return room.hint(player);
         case 'start': return room.start();
         case 'ready': return room.markReady(player, String(msg.phase));

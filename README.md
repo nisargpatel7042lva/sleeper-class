@@ -1,6 +1,6 @@
 # Sleeper Class
 
-**A murder mystery on an Indian night train. Every passenger speaks a different language. You question them in yours, and your phone translates out loud with Sarvam AI.**
+**A murder mystery on an Indian night train. Every passenger speaks a different language. You question them in yours. Tap Live translation, and your phone translates out loud with Sarvam AI.**
 
 Walk through the coach, search it, and question five passengers from five different states. Speak Hindi, Gujarati, Tamil or eight other languages. Find the murderer before the train reaches the next station.
 
@@ -8,7 +8,7 @@ Walk through the coach, search it, and question five passengers from five differ
 
 ## The game
 
-1. **Meet everybody.** The ticket examiner introduces the passengers one by one. Each says hello in the language of their own state, and your phone translates it aloud.
+1. **Meet everybody.** The ticket examiner introduces the passengers one by one. Each says hello in the language of their own state. Tap **Live translation** to understand them.
 2. **The lights go out.** For six minutes the train is dark. When the lights come back, a passenger is dead.
 3. **Investigate.** You have ten minutes until the next station. A label floats over everything you can use: tap it, and you walk there. Question the five suspects by voice, by typing, or by tapping a question.
 4. **Open the clues.** Every find becomes a clue card. Open it any time, turn the object round, read what it tells you, and ask the people it points to. A card at the top always suggests what to try next, and can take you there.
@@ -16,13 +16,15 @@ Walk through the coach, search it, and question five passengers from five differ
 
 On a phone the game plays sideways, with the person on one side and your translator on the other. Every button is in the player's language.
 
-![Anju from Kerala introduces herself in Malayalam, and the phone translates](docs/introduction.jpg)
+**Everybody is heard in their own language first.** Passengers speak the language of their state, and friends hear your real voice. The Live translation switch adds the translation, written and spoken, and also translates what was just said. You can speak any of the 11 languages at any time: Saaras recognises it, whatever language you picked for the screen.
+
+![Tapan from West Bengal introduces himself in Bengali, with Live translation on](docs/introduction.jpg)
 
 Friends share one notebook. Each of them can speak a different language, and everyone hears the others in their own.
 
 ![The sleeper coach on a phone held sideways, with labels over the passengers](docs/coach.jpg)
 
-![A clue card: a brass pot that can be turned round, and what it tells you](docs/clue.jpg)
+![A clue card: what the body tells you, and where to look next](docs/clue.jpg)
 
 ### A new case every ride that can always be solved
 
@@ -69,9 +71,9 @@ You can play alone. Phones only allow the microphone on `https` pages, so deploy
 | Decide whether a message is safe to pass on, and check free answers by suspects | Sarvam Prism (Decisions API) |
 
 ```
-your question → Saaras → phone translates it (105B) → Bulbul says it to them
+your question → Saaras recognises the language → with Live translation on, the phone translates it (105B) → Bulbul says it to them
              → what is it about? (105B) → case file → answer in their language (105B) → Bulbul
-             → phone translates the answer (105B) → Bulbul says it to you
+             → with Live translation on, the phone translates the answer (105B) → Bulbul says it to you
 ```
 
 **Why a chat model interprets.** Punchlines did not survive the translation API. "I texted my boss *I love you* and he replied *leave not approved*" came out as "he said no". Told to act as a live interpreter, Sarvam 105B Conversations kept the punchline in all three languages we tried it in, and usually answered in under 0.3 seconds.
@@ -96,12 +98,15 @@ The safety check and the translations run at the same time, but nothing is deliv
 - `public/app.js`: the screens: chat, notebook, clue cards and map
 - `public/scene/`: the 3D coach, the people and the countryside, with [three.js](https://threejs.org) and no build step
 - `public/sound.js`: the train sounds, made in the browser
+- `tools/pictures.js`: draws the train and the land at the top of the screen, into `public/pictures`
 - `tools/words.js`: translates the buttons with Sarvam, into `public/words`
 
 ## Credits
 
 - People: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatars, MIT licence, converted and made smaller ([licence](public/models/people/LICENSE-ROCKETBOX.md))
 - Props and surfaces: [Poly Haven](https://polyhaven.com), CC0
+- The scream: [Female Scream 1](https://opengameart.org/content/female-scream-1) by Nocturnal_Vanguard, CC0
+- The train at the top of the screen is drawn by `tools/pictures.js`
 - Soft shadows in corners: [N8AO](https://github.com/N8python/n8ao), CC0
 - Icons: [Lucide](https://lucide.dev), ISC licence ([licence](public/LICENSE-ICONS.txt))
 - Fonts: Rozha One and Mukta, SIL Open Font License, from Google Fonts (licences in `public/fonts`)

@@ -18,7 +18,7 @@ async function step(name, run) {
 const line = 'मेरे चाचा शादी में घोड़े से गिर गए और फिर भी नाचते रहे।';
 const tamil = await step('translate Hindi to Tamil', () => sarvam.translate(line, 'hi-IN', 'ta-IN', 'male'));
 const clip = await step('voice in Hindi', () => sarvam.speak(line, 'hi-IN', LANGUAGES['hi-IN'].male));
-if (clip) await step('hear it back', () => sarvam.transcribe(Buffer.from(clip, 'base64'), 'audio/mpeg', 'hi-IN'));
+if (clip) await step('hear it back', async () => (await sarvam.transcribe(Buffer.from(clip, 'base64'), 'audio/mpeg', 'en-IN')).text);
 if (tamil) await step('voice in Tamil', () => sarvam.speak(tamil, 'ta-IN', LANGUAGES['ta-IN'].male));
 const expectRisk = async (text, wanted) => {
   const risk = await sarvam.unsafe(text);

@@ -59,12 +59,13 @@ const faces = (ids) => el('span', { className: 'faces' }, ids.map((id) => photo(
 const cardPicture = (c) => (c.icon === 'body' ? photo('person', state.victim.model) : c.icon === 'person' ? faces(c.about) : photo('prop', c.icon));
 
 // ---- sound: clips play one after another, and wait while you are talking ----
-// A passenger speaks their own language. After a moment they get quieter, and the detective's phone speaks the translation
-// over them, like an interpreter does.
+// Everybody is heard in their own language. With Live translation on, they get quieter after a moment, and the detective's
+// phone speaks the translation over them, like an interpreter does.
 
 const Audio = window.AudioContext || window.webkitAudioContext;
 let audioCtx = null; let sound = null; let playing = null;
 const queue = []; const live = new Set(); const lines = new Map();
+let translating = false; try { translating = localStorage.getItem('translating') === '1'; } catch { /* private browsing */ }
 let muted = false; try { muted = localStorage.getItem('muted') === '1'; } catch { /* private browsing */ }
 function unlockAudio() { if (!audioCtx) { audioCtx = new Audio(); sound = trainSound(audioCtx); sound.mute(muted); } if (audioCtx.state !== 'running') audioCtx.resume().catch(() => {}); }
 function follow(node) {
@@ -88,7 +89,7 @@ async function playNext() {
   if (item.part !== 'native' || !item.more) for (const c of [...live]) c.stop();
   playing = null; drawTalkers();
   if (queue.length) return playNext();
-  sound?.quiet(talk.wanted); if (!(item.part === 'native' && item.more)) meetNext(item);
+  sound?.quiet(talk.wanted); if (!(item.part === 'native' && item.foreign && translating)) meetNext(item);
 }
 
 async function play(item, mine) {
@@ -119,11 +120,13 @@ async function play(item, mine) {
     })();
   });
 }
+// `more` means that a translation will follow.
+const wordsOf = (line, part) => { const foreign = Boolean(line.native) && part === 'native'; return { text: foreign ? line.native : line.text, foreign, more: foreign && (translating || Boolean(line.clips?.phone)) }; };
 function hear(line, msg) {
   (line.clips ??= {})[msg.part ?? 'solo'] = msg.audio;
-  queue.push({ id: line.id, from: line.from, part: msg.part, audio: msg.audio, text: line.text, more: Boolean(line.native) && msg.part === 'native' }); playNext();
+  queue.push({ id: line.id, from: line.from, part: msg.part, audio: msg.audio, ...wordsOf(line, msg.part) }); playNext();
 }
-function sayAgain(line) { hush(true); for (const part of ['native', 'phone', 'solo']) if (line.clips?.[part] !== undefined) queue.push({ id: line.id, from: line.from, part, audio: line.clips[part], text: line.text, more: Boolean(line.native) }); playNext(); }
+function sayAgain(line) { hush(true); for (const part of ['native', 'phone', 'solo']) if (line.clips?.[part] !== undefined) queue.push({ id: line.id, from: line.from, part, audio: line.clips[part], ...wordsOf(line, part) }); playNext(); }
 
 // ---- voice in: hold to talk ----
 
@@ -259,28 +262,31 @@ function pick(id) {
 // The coach along the bottom of the screen. On a phone it opens the big map.
 const PLACE = { back: 'Back door', wash: 'Washroom', bay1: 'Compartment 1', bay2: 'Compartment 2', bay3: 'Compartment 3', bay4: 'Compartment 4', pantry: 'Pantry', front: 'Front of the coach' };
 // t('Back door') t('Washroom') t('Compartment 1') t('Compartment 2') t('Compartment 3') t('Compartment 4') t('Pantry') t('Front of the coach') t('Door') t('Fuse box')
-const span = [-9.2, 7.8]; let here = 'bay4';
-const across = (x) => `${Math.max(1.5, Math.min(98.5, (x - span[0]) / (span[1] - span[0]) * 100))}%`;
+const EDGES = [-9.2, -7.4, -5.8, -3.5, -1.2, 1.1, 3.4, 5.6, 7.8]; const SHORT = { back: 'Door', front: 'Fuse box' }; const SIGN = { back: 'door-open', wash: 'droplet', pantry: 'coffee', front: 'zap' }; let here = 'bay4';
+// Every place has a box of the same width, so a position in metres becomes a position in the boxes.
+const across = (x) => { const i = Math.max(0, Math.min(EDGES.length - 2, EDGES.findLastIndex((e) => x >= e))); return `${(i + Math.max(0.12, Math.min(0.88, (x - EDGES[i]) / (EDGES[i + 1] - EDGES[i])))) / (EDGES.length - 1) * 100}%`; };
 function drawPlan() {
   const plan = $('plan'); if (!places.length) return plan.replaceChildren();
-  const lang = document.documentElement.lang;
+  const lang = document.documentElement.lang; const playing = ['hunt', 'accuse'].includes(state.phase);
   if (plan.dataset.lang !== lang) {
-    const edge = [-9.2, -7.4, -5.8, -3.5, -1.2, 1.1, 3.4, 5.6, 7.8]; const short = { back: 'Door', front: 'Fuse box' }; plan.dataset.lang = lang;
-    plan.replaceChildren(...places.map((p, i) => { const b = button('', /^\d$/.test(p.name) ? p.name : t(short[p.id] ?? PLACE[p.id]), () => (small.matches ? openMap() : visit(p.id)), null, { 'aria-label': t(PLACE[p.id]) }); b.dataset.place = p.id; b.style.flexGrow = edge[i + 1] - edge[i]; return b; }), el('i', { className: 'me' }), el('b', { className: 'here-name' }));
+    plan.dataset.lang = lang;
+    plan.replaceChildren(...places.map((p) => { const b = button('', el('span', { className: 'who' }), () => (small.matches ? openMap() : visit(p.id)), null, { 'aria-label': t(PLACE[p.id]) }); b.append(el('span', { className: 'name' }, /^\d$/.test(p.name) ? p.name : t(SHORT[p.id] ?? PLACE[p.id]))); b.dataset.place = p.id; return b; }), el('i', { className: 'me' }), el('b', { className: 'here-name' }));
   }
-  for (const n of plan.querySelectorAll('i:not(.me)')) n.remove();
-  const dot = (x, top, kind) => { const i = el('i', { className: kind }); i.style.left = across(x); i.style.top = `${top}%`; plan.append(i); };
-  if (['hunt', 'accuse'].includes(state.phase)) {
-    for (const s of state.suspects) dot(seatX(s), 26, s.claim ? 'done' : '');
-    dot(-3.05, 26, 'body'); dot(6.25, 26, 'tte');
-    const goal = leadTarget(currentLead()); if (goal && goal !== 'accuse') dot(suspect(goal) ? seatX(suspect(goal)) : stage.viewOf(goal)?.x ?? 0, suspect(goal) ? 26 : 40, 'goal');
+  const goal = playing ? leadTarget(currentLead()) : null; const goalAt = goal && places.find((p) => inPlace(p.id).includes(goal))?.id;
+  for (const b of plan.querySelectorAll('button')) {
+    const id = b.dataset.place; const who = b.firstElementChild; const list = playing || state.phase === 'lobby' ? state.suspects.filter((s) => `bay${s.bay}` === id).sort((p, q) => seatX(p) - seatX(q)) : [];
+    const key = [state.round, playing, ...list.map((s) => `${s.model}${s.claim ? 1 : 0}`), goalAt === id ? goal : ''].join(); if (who.dataset.key === key) continue; who.dataset.key = key;
+    who.replaceChildren(...(SIGN[id] ? [icon(SIGN[id])] : []), ...list.map((s) => photo('person', s.model, `${s.claim ? 'done' : ''}${goal === s.id ? ' goal' : ''}`)),
+      ...(playing && id === 'bay2' ? [photo('person', state.victim.model, `dead${goal === 'body' ? ' goal' : ''}`)] : []), ...(id === 'front' ? [photo('person', state.tte.model, goal === 'tte' ? 'goal' : '')] : []),
+      ...(goalAt === id && THING[goal] && !['body', 'tte'].includes(goal) ? [el('em', { className: 'goal' }, icon('search'))] : []));
   }
-  for (const p of state.players) if (p.id !== state.you && p.online) dot(p.at.x, 50, 'mate');
+  for (const n of plan.querySelectorAll('.mate')) n.remove();
+  for (const p of state.players) if (p.id !== state.you && p.online) { const i = el('i', { className: 'mate' }, p.name[0]); i.style.left = across(p.at.x); plan.append(i); }
 }
 const seatX = (s) => -4.65 + (s.bay - 1) * 2.3 + (s.seat[1] === 'a' ? -0.55 : 0.55);
 function showPlace(id, x) {
-  const plan = $('plan'); const me = plan.querySelector('.me'); if (!me) return; me.style.left = across(x); me.style.top = '52%';
-  here = id; const name = t(PLACE[id]); if (plan.lastChild && plan.querySelector('.here-name').textContent !== name) plan.querySelector('.here-name').textContent = name;
+  const plan = $('plan'); const me = plan.querySelector('.me'); if (!me) return; me.style.left = across(x);
+  here = id; const name = t(PLACE[id]); if (plan.querySelector('.here-name').textContent !== name) plan.querySelector('.here-name').textContent = name;
   for (const b of plan.querySelectorAll('button')) b.classList.toggle('here', b.dataset.place === id);
   const i = places.findIndex((p) => p.id === id); $('goBack').disabled = i <= 0; $('goOn').disabled = i >= places.length - 1;
 }
@@ -320,30 +326,45 @@ function drawMap() {
 let talkingTo = null; let thinking = false; const talks = new Map(); // suspect -> [line]
 const mine = () => player(state.you); const LANGS = Object.fromEntries([...$('lang').options].map((o) => [o.value, o.textContent.split(' · ')[0]]));
 const bars = () => el('span', { className: 'bars', attrs: { 'aria-hidden': 'true' } }, el('i'), el('i'), el('i'), el('i'));
-// The bar at the top of the phone: who is translating, and between which languages.
+// The bar at the top of the phone: the translator, and the switch that turns it on.
 function phoneBar(s) {
   const same = s.lang === mine().lang;
-  return [el('span', { className: 'app' }, icon('languages'), el('b', {}, 'Sarvam AI'), same ? '' : t('Live translation')), el('span', { className: 'pair' }, same ? t('You both speak {language}', { language: s.speaks }) : [el('b', {}, s.speaks), icon('arrow-left-right'), el('b', {}, LANGS[mine().lang])])];
+  const toggle = button(`switch${translating ? ' on' : ''}`, t('Live translation'), () => setLive(!translating)); toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-checked', translating); toggle.append(el('i'));
+  return [el('span', { className: 'app' }, icon('languages'), el('b', {}, 'Sarvam AI')), el('span', { className: 'pair' }, same ? t('You both speak {language}', { language: s.speaks }) : translating ? [el('b', {}, s.speaks), icon('arrow-left-right'), el('b', {}, LANGS[mine().lang])] : el('b', {}, s.speaks)), !same && toggle].flat().filter(Boolean);
 }
+// Everybody speaks their own language until you ask for a translation. Switching it on also translates what was just said.
+function setLive(on, only) {
+  unlockAudio(); translating = on; try { localStorage.setItem('translating', on ? '1' : '0'); } catch { /* private browsing */ }
+  const foreign = (l) => l && l.native && !l.text && !l.own; let ids = only ?? [];
+  if (on && !only) {
+    const page = meet?.pages[meet.at];
+    if (meet) ids = [...hellos.values()].filter(foreign).sort((p, q) => (p.from === page) - (q.from === page)).map((h) => h.id);
+    else if (talkingTo) { ids = (talks.get(talkingTo) ?? []).filter(foreign).slice(-4).map((l) => l.id); const met = hellos.get(talkingTo); if (!talks.get(talkingTo)?.length && foreign(met)) ids = [met.id]; }
+  }
+  if (!on) for (let i = queue.length; i--;) if (queue[i].part === 'phone') queue.splice(i, 1);
+  if (meet) clearTimeout(meet.timer);
+  send({ type: 'live', on, ids }); drawTalkers();
+}
+const translateButton = (onclick) => button('translate', t('Live translation'), onclick, 'languages');
 function openChat(id) {
-  talkingTo = id; thinking = false; closeBook(); closeMap(); stage?.focusOn(id); document.body.classList.add('talking'); $('chat').hidden = false; $('phoneBar').replaceChildren(...phoneBar(suspect(id))); drawChat(); cover('chat'); if (!isPhone) $('questions').querySelector('button')?.focus();
+  talkingTo = id; thinking = false; closeBook(); closeMap(); stage?.focusOn(id); document.body.classList.add('talking'); $('chat').hidden = false; drawChat(); cover('chat'); if (!isPhone) $('questions').querySelector('button')?.focus();
 }
 function closeChat() { if (!talkingTo) return; talkingTo = null; hush(true); $('chat').hidden = true; document.body.classList.remove('talking'); cover(null); stage?.leaveFocus(); if (state) render(); }
 $('closeChat').onclick = closeChat;
-// One thing that was said: the passenger's own words, and what the phone made of them.
+// One thing that was said: the passenger's own words, and the translation if the detective wants one.
 function bubble(line, old) {
   const on = playing?.id === line.id && playing.part; const own = line.own; const s = suspect(own ? line.to : line.from);
   const native = line.native && el('p', { className: `native${on === 'native' || on === 'ask' ? ' on' : ''}`, lang: s?.lang ?? '' }, on === 'native' || on === 'ask' ? bars() : null, line.native);
-  const text = el('p', { className: `text${on === 'phone' || (on === 'native' && !line.native) ? ' on' : ''}` }, on === 'phone' ? bars() : null, line.text ?? el('span', { className: 'dots' }));
-  const box = el(own || !line.clips ? 'div' : 'button', { type: 'button', className: `${own ? 'mine' : 'theirs'}${old ? ' old' : ''}` }, own ? [text, native] : [native, text], line.untranslated && el('small', {}, t('This could not be translated.')));
+  const text = el('p', { className: `text${on === 'phone' || (on === 'native' && !line.native) ? ' on' : ''}` }, on === 'phone' ? bars() : null, line.text ?? el('span', { className: 'dots' })); const shown = line.text || !line.native || translating;
+  const box = el(own || !line.clips ? 'div' : 'button', { type: 'button', className: `${own ? 'mine' : 'theirs'}${old ? ' old' : ''}` }, own ? [text, native] : [native, shown && text], line.untranslated && el('small', {}, t('This could not be translated.')));
   if (box.tagName === 'BUTTON') { box.onclick = () => sayAgain(line); box.title = t('Hear it again'); }
   return box;
 }
 function drawChat() {
   const s = suspect(talkingTo); if (!s) return;
-  $('chatName').textContent = s.name; $('chatRole').textContent = `${sentence(s.role)} ${t('From {state}.', { state: s.home })}`;
-  const log = (talks.get(s.id) ?? []).slice(-8); const last = log.findLastIndex((l) => l.own); const met = hellos.get(s.id);
-  $('chatLog').replaceChildren(...(log.length ? log.map((l, i) => bubble(l, i < last)) : met?.text ? [bubble(met, true)] : []), ...(thinking ? [el('div', { className: 'theirs' }, el('p', { className: 'dots' }))] : []));
+  $('phoneBar').replaceChildren(...phoneBar(s)); $('chatName').textContent = s.name; $('chatRole').textContent = `${sentence(s.role)} ${t('From {state}.', { state: s.home })}`;
+  const log = (talks.get(s.id) ?? []).slice(-8); const newest = log.at(-1) ?? hellos.get(s.id); const last = log.findLastIndex((l) => l.own); const met = hellos.get(s.id);
+  $('chatLog').replaceChildren(...(log.length ? log.map((l, i) => bubble(l, i < last)) : met?.id && (met.text || met.native) ? [bubble(met, true)] : []), ...(!translating && !thinking && newest?.native && !newest.text && !newest.own ? [translateButton(() => setLive(true))] : []), ...(thinking ? [el('div', { className: 'theirs' }, el('p', { className: 'dots' }))] : []));
   $('chatLog').scrollTop = 1e6;
   const at = $('questions').scrollLeft;
   $('questions').replaceChildren(...s.questions.map((q) => { const b = button(q.asked ? 'asked' : '', q.text, () => { hush(true); setThinking(s.id, true); send({ type: 'ask', to: s.id, topic: q.topic }); $('questions').scrollLeft = 0; }, q.asked && 'check'); b.disabled = thinking; return b; }));
@@ -355,7 +376,7 @@ $('askForm').onsubmit = (e) => { e.preventDefault(); unlockAudio(); const text =
 
 function addLine(msg) {
   const known = lines.get(msg.id);
-  if (known) { Object.assign(known, msg); if (msg.from === talkingTo || msg.to === talkingTo) drawChat(); else if (msg.text && suspect(msg.from)) subtitle(known); return; }
+  if (known) { Object.assign(known, msg); if (msg.from === talkingTo || msg.to === talkingTo) drawChat(); else if (msg.text && !msg.own) subtitle(known); return; }
   lines.set(msg.id, msg); if (lines.size > 60) lines.delete(lines.keys().next().value);
   const s = msg.to ?? (suspect(msg.from) ? msg.from : null);
   if (s) {
@@ -363,7 +384,7 @@ function addLine(msg) {
     talks.get(s).push(msg);
     if (msg.from === s) thinking = false;
     if (talkingTo === s) drawChat();
-    else if (msg.from === s && msg.text) subtitle(msg);
+    else if (msg.from === s) subtitle(msg);
     return;
   }
   if (msg.from === 'tte' && state.phase === 'intro') { meetSharma = msg; return drawMeet(); }
@@ -371,12 +392,13 @@ function addLine(msg) {
 }
 // Words of the ticket examiner and of the other detectives, at the bottom of the picture
 function subtitle(msg) {
-  document.querySelector(`[data-line="${msg.id}"]`)?.remove();
-  const node = el('div', { className: 'say', data: { line: msg.id } }, el('b', {}, msg.own ? t('You') : nameOf(msg.from)), ' ', msg.text, (msg.original ?? msg.native) && el('small', {}, msg.original ?? msg.native), msg.untranslated && el('small', {}, t('This could not be translated.')));
+  document.querySelector(`[data-line="${msg.id}"]`)?.remove(); const said = msg.text ?? msg.native;
+  const node = el('div', { className: 'say', data: { line: msg.id } }, el('b', {}, msg.own ? t('You') : nameOf(msg.from)), ' ', said, msg.native && msg.text && !msg.untranslated && el('small', {}, msg.native), msg.untranslated && el('small', {}, t('This could not be translated.')));
+  if (msg.native && !msg.text && !msg.own) node.append(translateButton(() => setLive(true, [msg.id])));
   if (player(msg.from) && !msg.own) node.append(button('', t('I did not understand'), (e) => { send({ type: 'confused', id: msg.id }); e.target.textContent = t('They were told'); e.target.disabled = true; }));
-  node.onclick = (e) => { if (e.target.tagName !== 'BUTTON') node.remove(); };
+  node.onclick = (e) => { if (!e.target.closest('button')) node.remove(); };
   $('speech').append(node); while ($('speech').children.length > 2) $('speech').firstChild.remove();
-  setTimeout(() => node.remove(), Math.max(9000, msg.text.length * 110));
+  setTimeout(() => node.remove(), Math.max(9000, said.length * 110));
 }
 function showLine(id, ms) { const node = document.querySelector(`[data-line="${id}"]`); const line = lines.get(id); if (!node && line && !suspect(line.from) && !line.own && line !== meetSharma) { subtitle(line); } if (node) setTimeout(() => node.remove(), ms + 2500); }
 
@@ -389,7 +411,7 @@ function heardHello({ type, ...msg }) {
   if ('audio' in msg) { (h.clips ??= {})[msg.part] = msg.audio; if (meet?.pages[meet.at] === id) queueHello(h, msg.part); } else { Object.assign(h, msg, { id: `hello-${id}` }); if (meet) drawMeet(); }
 }
 function queueHello(h, part) { if (h.clips?.[part] === undefined || (part === 'phone' && h.clips.native === undefined)) return; if (part === 'native' && h.clips.phone !== undefined) { queue.push(clipOf(h, 'native'), clipOf(h, 'phone')); return playNext(); } queue.push(clipOf(h, part)); playNext(); }
-const clipOf = (h, part) => ({ id: h.id, from: h.from, part, audio: h.clips[part], text: h.text, more: Boolean(h.native) && part === 'native' });
+const clipOf = (h, part) => ({ id: h.id, from: h.from, part, audio: h.clips[part], ...wordsOf(h, part) });
 function openMeet() {
   meet = { at: 0, pages: ['victim', ...[...state.suspects].sort((p, q) => seatX(p) - seatX(q)).map((s) => s.id), 'all'] };
   $('meet').hidden = false; document.body.classList.add('meeting'); turnPage(0); if (sideways.matches) cover('meet');
@@ -405,7 +427,7 @@ function turnPage(at) {
 function meetNext(item) {
   if (!meet || meet.at >= meet.pages.length - 1) return; const id = meet.pages[meet.at];
   if (item.from !== id && !(id === 'victim' && item.from === 'tte')) return;
-  clearTimeout(meet.timer); meet.timer = setTimeout(() => meet && turnPage(meet.at + 1), 1500);
+  clearTimeout(meet.timer); meet.timer = setTimeout(() => meet && turnPage(meet.at + 1), item.foreign && !translating ? 5000 : 1500); // time to ask for the translation
 }
 function drawMeet() {
   if (!meet) return; const id = meet.pages[meet.at]; const s = suspect(id); const v = state.victim; const h = hellos.get(id); const box = $('meet');
@@ -416,7 +438,7 @@ function drawMeet() {
   if (id === 'all') return box.replaceChildren(dots, el('h2', {}, t('Who is on the train')), el('div', { className: 'gallery' }, meet.pages.slice(0, -1).map((x, i) => { const p = suspect(x) ?? v; const b = button('', null, () => turnPage(i)); b.append(photo('person', p.model), el('b', {}, p.name), el('span', {}, p.role ?? p.who)); return b; })), row(t('I have met everybody'), done));
   const next = row(t('Next'), () => turnPage(meet.at + 1));
   if (!s) return box.replaceChildren(dots, el('h2', {}, v.name), el('p', { className: 'role' }, `${sentence(v.who)} ${t('Compartment {number}.', { number: 2 })}`), el('p', { className: 'said' }, playing?.from === 'tte' ? bars() : null, el('b', {}, 'Sharma ji '), meetSharma?.text ?? el('span', { className: 'dots' })), next);
-  box.replaceChildren(el('div', { className: 'phone-bar' }, phoneBar(s)), dots, el('h2', {}, s.name), el('p', { className: 'role' }, `${sentence(s.role)} ${t('From {state}.', { state: s.home })} ${t('Compartment {number}.', { number: s.bay })}`), h?.id ? bubble(h) : el('div', { className: 'theirs' }, el('p', { className: 'dots' })), next);
+  box.replaceChildren(el('div', { className: 'phone-bar' }, phoneBar(s)), dots, el('h2', {}, s.name), el('p', { className: 'role' }, `${sentence(s.role)} ${t('From {state}.', { state: s.home })} ${t('Compartment {number}.', { number: s.bay })}`), h?.id ? bubble(h) : el('div', { className: 'theirs' }, el('p', { className: 'dots' })), h?.native && !h.text && !translating ? translateButton(() => setLive(true)) : '', next);
 }
 
 // ---- clue cards ----
@@ -513,7 +535,7 @@ function drawVeil() {
   if (phase === 'brief') {
     const step = (name, text) => el('li', {}, icon(name), el('span', {}, text));
     return showVeil(el('div', { className: 'file' }, el('h1', {}, state.title), el('div', { className: 'two' }, photo('person', state.victim.model), el('div', {}, el('h2', {}, t('{name} has been murdered', { name: state.victim.name })), el('p', {}, sentence(state.victim.who)), el('p', {}, t('It happened in the six minutes when the lights were out. All the doors are locked, so the murderer is still on this train.')))),
-      el('ul', { className: 'steps' }, step('search', t('Search the train. A label floats over everything you can use. Tap it.')), step('languages', t('Question the five passengers. Each speaks another language, and your phone translates.')), step('footprints', t('Not sure? The card at the top always tells you what to try next.')), step('gavel', t('Accuse the murderer in your notebook before {station}.', { station: state.station }))),
+      el('ul', { className: 'steps' }, step('search', t('Search the train. A label floats over everything you can use. Tap it.')), step('languages', t('Question the five passengers. Each speaks another language. Tap Live translation to understand them.')), step('footprints', t('Not sure? The card at the top always tells you what to try next.')), step('gavel', t('Accuse the murderer in your notebook before {station}.', { station: state.station }))),
       el('div', { className: 'row' }, state.ready ? el('p', {}, t('Waiting for the other detectives…')) : button('primary', t('Start the investigation'), () => { unlockAudio(); send({ type: 'ready', phase: 'brief' }); }))));
   }
   if (phase === 'accuse') {
@@ -555,8 +577,8 @@ function tick() {
   if (!state) return; const { phase } = state; const now = Date.now() + skew; const left = state.endsAt ? Math.max(0, state.endsAt - now) : 0;
   $('lineLabel').textContent = phase === 'lobby' ? t('At the platform') : state.station;
   $('clock').textContent = ['hunt', 'accuse'].includes(phase) ? `${Math.floor(left / 60000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}` : '';
-  const done = phase === 'hunt' ? (now - state.startedAt) / (state.endsAt - state.startedAt) : ['accuse', 'reveal'].includes(phase) ? 1 : 0; const p = `${Math.min(1, Math.max(0, done)) * 97}%`;
-  $('trackDone').style.width = p; $('trackTrain').style.left = p; $('line').classList.toggle('late', phase === 'hunt' && left < 60_000);
+  const done = phase === 'hunt' ? (now - state.startedAt) / (state.endsAt - state.startedAt) : ['accuse', 'reveal'].includes(phase) ? 1 : 0; 
+  $('line').style.setProperty('--done', Math.min(1, Math.max(0, done))); $('line').classList.toggle('late', phase === 'hunt' && left < 60_000); $('line').classList.toggle('still', ['lobby', 'reveal'].includes(phase));
 }
 setInterval(tick, 500);
 // Puts the page itself into the player's language.
@@ -594,7 +616,7 @@ $('joinForm').onsubmit = (e) => {
   e.preventDefault(); unlockAudio(); layDown(); joinProblem(''); $('joinButton').disabled = true;
   const me = { name: $('name').value.trim(), lang: $('lang').value, voice: document.querySelector('[name=voice]:checked').value };
   try { localStorage.setItem('me', JSON.stringify(me)); } catch { /* private browsing */ }
-  store.clear(); connect({ type: 'join', ...me, code: $('code').value.trim() || undefined });
+  store.clear(); connect({ type: 'join', live: translating, ...me, code: $('code').value.trim() || undefined });
 };
 try { const me = JSON.parse(localStorage.getItem('me')); if (me) { $('name').value = me.name; $('lang').value = me.lang; document.querySelector(`[name=voice][value=${me.voice}]`).checked = true; } } catch { /* first visit */ }
 const invited = new URLSearchParams(location.search).get('ride'); if (invited) $('code').value = invited.slice(0, 5).toUpperCase();

@@ -38,6 +38,12 @@ const SCRIPT = {
   'od-IN': /\p{Script=Oriya}/gu, 'en-IN': /\p{Script=Latin}/gu,
 };
 
+// The language of something typed. Latin letters can be Hinglish, so those count as the player's own language.
+export function languageOf(text, own) {
+  const letters = text.match(/\p{L}/gu)?.length ?? 0; const share = (lang) => (text.match(SCRIPT[lang])?.length ?? 0) / Math.max(1, letters);
+  return share(own) > 0.4 ? own : Object.keys(SCRIPT).find((lang) => lang !== 'en-IN' && share(lang) > 0.5) ?? own;
+}
+
 export function looksTranslated(text, original, to) {
   if (!text || text.length > original.length * 4 + 80) return false;
   const letters = text.match(/\p{L}/gu)?.length ?? 0;
@@ -118,14 +124,19 @@ export function createSarvam(apiKey, { fetchImpl = fetch } = {}) {
   }
 
   return {
-    async transcribe(audio, mime, lang) {
+    // Writes down what was said in the language it was said in, whatever language the player picked for the screen.
+    // `own` is only used when the language could not be recognised.
+    async transcribe(audio, mime, own, sure = false) {
       const form = new FormData();
       const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : mime.includes('wav') ? 'wav' : mime.includes('mpeg') ? 'mp3' : 'webm';
       form.append('file', new Blob([audio], { type: mime.split(';')[0] }), `speech.${ext}`);
       form.append('model', 'saaras:v4');
       form.append('mode', 'transcribe');
-      form.append('language_code', lang);
-      return (await call('/speech-to-text', form)).transcript?.trim() ?? '';
+      form.append('language_code', sure ? own : 'unknown');
+      const out = await call('/speech-to-text', form); const text = out.transcript?.trim() ?? '';
+      if (sure) return { text, lang: own };
+      if (!Object.hasOwn(LANGUAGES, out.language_code ?? '') || (out.language_probability ?? 1) < 0.5) return this.transcribe(audio, mime, own, true);
+      return { text, lang: out.language_code };
     },
 
     translate,
@@ -172,7 +183,7 @@ export function createMockSarvam({ delay = 0 } = {}) {
   const wait = () => new Promise((r) => setTimeout(r, delay));
   return {
     mock: true,
-    async transcribe(audio) { await wait(); return `(${audio.length} bytes of speech)`; },
+    async transcribe(audio, mime, own) { await wait(); return { text: `(${audio.length} bytes of speech)`, lang: own }; },
     async translate(text, from, to) { await wait(); return from === to ? text : `[${to.slice(0, 2)}] ${text}`; },
     async translateMany(texts, to) { await wait(); return texts.map((t) => `[${to.slice(0, 2)}] ${t}`); },
     async speak() { await wait(); return null; },
