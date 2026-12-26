@@ -190,10 +190,11 @@ holdToTalk($('askTalk'), () => talkingTo); addEventListener('blur', stopTalking)
 
 // ---- connection ----
 
+let boarding = null; // the detective who wants to board, until the train has answered
 function connect(first) {
-  leaving = false;
+  leaving = false; boarding = first;
   const socket = listen(ws = new WebSocket(ADDRESS));
-  socket.onopen = () => { retries = 0; status(''); if (first) socket.send(JSON.stringify(first)); else resume(); };
+  socket.onopen = () => { status(''); if (first) socket.send(JSON.stringify(first)); else resume(); };
 }
 const ADDRESS = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 function listen(socket) {
@@ -206,7 +207,8 @@ function listen(socket) {
   socket.onclose = () => {
     if (ws !== socket || leaving || link.changing) return;
     stopTalking(); const saved = store.get();
-    if (!saved) { $('joinButton').disabled = false; return joinProblem(t('Could not reach the train. Check your internet and try again.')); }
+    if (!saved && boarding && retries < 3) return void setTimeout(connect, 700 * 2 ** retries++, boarding);
+    if (!saved) { retries = 0; $('joinButton').disabled = false; return joinProblem(t('Could not reach the train. Check your internet and try again.')); }
     status(t('Connection lost. Getting you back on the train…'), true, true);
     setTimeout(connect, Math.min(8000, 500 * 2 ** retries++));
   };
@@ -233,7 +235,7 @@ function backToStart(message) {
 function receive(msg) {
   switch (msg.type) {
     case 'pong': return;
-    case 'joined': { link.seen ??= msg.seq; const kept = store.get(); store.set({ code: msg.code, token: msg.token, save: kept?.code === msg.code ? kept.save : undefined }); return; }
+    case 'joined': { retries = 0; boarding = null; link.seen ??= msg.seq; const kept = store.get(); store.set({ code: msg.code, token: msg.token, save: kept?.code === msg.code ? kept.save : undefined }); return; }
     case 'save': case 'swap': { const kept = store.get(); if (kept) store.set({ ...kept, save: msg.save }); link.out = link.out.filter((x) => !msg.done.includes(x.n)); if (msg.type === 'swap' && !talk.wanted) changeConnection(); return; }
     case 'expired': return backToStart(t('That ride has ended. Board a new train.'));
     case 'problem': if (!state) { $('joinButton').disabled = false; leaving = true; ws.close(); return joinProblem(t(msg.text)); } setThinking(talkingTo, false); return status(t(msg.text), true);

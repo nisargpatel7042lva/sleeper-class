@@ -36,7 +36,7 @@ Tests build 2,000 random cases and check that exactly one person fits, and follo
 
 Built for the Sarvam Year-End Hackathon, Open Initiative track.
 
-> **Status: day 2.** A full case played with real Sarvam answers in Hindi, and shorter rides in Gujarati and English, at phone and laptop size. Voices start 1 to 2 seconds after a question. Not tried yet: real phones.
+> **Status: day 2.** Online on Vercel. A full case played with real Sarvam answers in Hindi, and shorter rides in Gujarati and English, at phone and laptop size. Voices start 1 to 2 seconds after a question. Not tried yet: real phones.
 
 ## Run it
 
@@ -59,7 +59,7 @@ Phones only allow the microphone on `https` pages, so use the live link on a pho
 
 Import the repository on Vercel, add `SARVAM_API_KEY` under Environment Variables, and deploy. `vercel.json` has the rest: the page is served as plain files, and the live part runs as one function in Mumbai, close to Sarvam.
 
-Vercel's free plan ends every live connection after five minutes, and a ride takes longer. So the browser keeps an encrypted copy of its own ride and moves to a new connection in a quiet moment. Any server can continue from that copy, no database is needed, and nobody can read the murderer's name in it.
+Vercel's free plan ends every live connection after five minutes, and a ride takes longer. So the browser keeps an encrypted copy of its own ride and moves to a new connection in a quiet moment. The same happens when a phone loses its network: what was said or tapped is sent again, and nothing is done twice. Any server can continue from that copy, no database is needed, and nobody can read the murderer's name in it.
 
 ## How Sarvam is used
 
