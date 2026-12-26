@@ -2,6 +2,8 @@
 
 **A murder mystery on an Indian night train. Every passenger speaks a different language. You question them in yours. Tap Live translation, and your phone translates out loud with Sarvam AI.**
 
+### [Play it now: sleeper-class.vercel.app](https://sleeper-class.vercel.app)
+
 Walk through the coach, search it, and question five passengers from five different states. Speak Hindi, Gujarati, Tamil or eight other languages. Find the murderer before the train reaches the next station.
 
 ![Questioning a passenger: they answer in their own language, and the detective's phone shows and speaks the translation](docs/questioning.jpg)
@@ -49,9 +51,15 @@ npm run check           # tries each Sarvam API once
 npm start               # http://localhost:3000
 ```
 
-Phones only allow the microphone on `https` pages, so deploy it to play on phones.
+Phones only allow the microphone on `https` pages, so use the live link on a phone.
 
 `npm run mock` runs the game without a key (no real translation or voice), and `npm test` runs the tests.
+
+### Put it on Vercel
+
+Import the repository on Vercel, add `SARVAM_API_KEY` under Environment Variables, and deploy. `vercel.json` has the rest: the page is served as plain files, and the live part runs as one function in Mumbai, close to Sarvam.
+
+Vercel's free plan ends every live connection after five minutes, and a ride takes longer. So the browser keeps an encrypted copy of its own ride and moves to a new connection in a quiet moment. Any server can continue from that copy, no database is needed, and nobody can read the murderer's name in it.
 
 ## How Sarvam is used
 
@@ -92,10 +100,14 @@ The safety check and the translations run at the same time, but nothing is deliv
 - `server/mystery.js`: the cases, the clues, the suggestions and the proof
 - `server/suspects.js`: how a suspect understands a question and answers it
 - `server/room.js`: the rules of a ride, and how messages reach everyone
+- `server/seal.js`: locks the copy of a ride that the browser keeps
+- `server/files.js`: the files the browser may load
+- `api/ws.js`: the live part on Vercel
 - `server/sarvam.js`: the Sarvam client, and the mock used in tests
 - `public/app.js`: the screens: chat, notebook, clue cards and map
 - `public/scene/`: the 3D coach, the people and the countryside, with [three.js](https://threejs.org) and no build step
 - `public/sound.js`: the train sounds, made in the browser
+- `tools/build.js`: collects the page for Vercel, into `dist`
 - `tools/pictures.js`: draws the train and the land at the top of the screen, into `public/pictures`
 - `tools/words.js`: translates the buttons with Sarvam, into `public/words`
 
