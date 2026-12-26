@@ -18,9 +18,15 @@ const VIEWS = {
   fuse: { x: 7.0, z: -0.85, at: v(7.65, 1.2, -0.95) }, secretdoor: { x: -8.4, z: 0.1, at: v(-8.45, 0.05, -0.72) }, secretbasin: { x: -6.3, z: 0.5, at: v(-6.28, 0.1, 1.2) },
 };
 
+// Where to stand in each part of the coach, and which way to face, so that everything there is in front of you.
+const STOPS = {
+  back: { x: -8.35, z: 0.8, at: v(-8.4, 0.75, -1) }, wash: { x: -6.6, z: 0.36, at: v(-6.5, 0.8, 1.5) }, pantry: { x: 4.6, z: 0.6, at: v(4.65, 0.85, -0.8) }, front: { x: 6.1, z: 1.0, at: v(6.95, 1.05, -0.95) },
+  ...Object.fromEntries([1, 2, 3, 4].map((n) => [`bay${n}`, { x: bayX(n), z: 0.88, at: v(bayX(n), 0.92, -0.9) }])),
+};
+
 export class Stage {
   constructor(canvas, on) {
-    this.on = on; // { near(id|null), place(id), pick(id), move(x,z,r) }
+    this.on = on; // { near(id|null), marks(list), place(id), pick(id), move(x,z,r), moved() }
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: isPhone, powerPreference: 'high-performance' });
     this.ratio = Math.min(devicePixelRatio, isPhone ? 1.6 : 1.5); r.setPixelRatio(this.ratio);
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.92;
@@ -43,6 +49,8 @@ export class Stage {
       Object.assign(this.ao.configuration, { aoRadius: 0.45, distanceFalloff: 0.6, intensity: 2.6, halfRes: true, gammaCorrection: false }); this.ao.setQualityMode('Medium');
       this.composer.addPass(this.ao); this.composer.addPass(new OutputPass());
     }
+    // Shows where a tap on the floor will take you.
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.17, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#f0b43c', transparent: true, depthWrite: false })); this.ring.visible = false; s.add(this.ring);
     this.input(canvas); this.resize(); addEventListener('resize', () => this.resize());
     this.timer = new THREE.Timer(); this.frames = 0; this.slow = 0;
     this.ready = this.coach.ready.then(() => this.reflections());
@@ -98,15 +106,37 @@ export class Stage {
   ray(x, y) { const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), this.camera); return ray; }
 
   // Everybody and everything has a generous invisible target, so that it is easy to tap on a phone.
+  // `top` is where its label floats.
   targets() {
-    const list = [];
-    for (const p of this.people.values()) if (p.loaded && !p.player && p.root.visible) { const c = p.pose === 'dead' ? v(p.root.position.x, 0.62, -0.8) : p.headAt(v(0, 0, 0)).add(v(0, -0.32, 0)); list.push({ id: p.id, c, r: p.pose === 'dead' ? 0.62 : 0.42 }); }
-    for (const [id, group] of Object.entries(this.coach.things)) for (const o of group) { const box = new THREE.Box3().setFromObject(o); list.push({ id, c: box.getCenter(v(0, 0, 0)), r: Math.max(0.16, box.getSize(v(0, 0, 0)).length() * 0.45) }); }
+    if (!this.spotted?.list.length || this.spotted.key !== this.coach.dressed) {
+      const list = [];
+      for (const [id, group] of Object.entries(this.coach.things)) for (const [i, o] of group.entries()) { const box = new THREE.Box3().setFromObject(o); const c = box.getCenter(v(0, 0, 0)); list.push({ id, c, r: Math.max(0.17, box.getSize(v(0, 0, 0)).length() * 0.45), top: i ? null : v(c.x, box.max.y + 0.13, c.z) }); }
+      this.spotted = { key: this.coach.dressed, list };
+    }
+    const list = [...this.spotted.list];
+    for (const p of this.people.values()) if (p.loaded && !p.player && p.root.visible && p.id !== 'victim') {
+      const dead = p.pose === 'dead'; const head = p.headAt(v(0, 0, 0));
+      list.push(dead ? { id: p.id, c: v(p.root.position.x, 0.62, -0.8), r: 0.62, top: v(p.root.position.x, 0.98, -0.72) } : { id: p.id, c: v(head.x, head.y - 0.32, head.z), r: 0.42, top: v(head.x, head.y + 0.25, head.z) });
+    }
     return list;
   }
 
+  // Where to draw the floating labels: { id, x, y, far, here, side }. `side` is set for things that are here but out of view.
+  marks() {
+    if (this.idling || this.focus || this.still || !['hunt', 'lobby'].includes(this.phase)) return [];
+    const { me } = this; const place = placeAt(me.x); const out = [];
+    for (const t of this.targets()) {
+      if (!t.top) continue;
+      const far = Math.hypot(t.top.x - me.x, t.top.z - me.z); const here = placeAt(t.c.x) === place;
+      const p = t.top.clone().project(this.camera); const seen = p.z < 1 && Math.abs(p.x) < 0.97 && Math.abs(p.y) < 0.97;
+      const turn = wrap(Math.atan2(t.top.x - me.x, t.top.z - me.z) - me.r);
+      out.push({ id: t.id, far, here, x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight, side: seen ? 0 : turn > 0 ? -1 : 1 });
+    }
+    return out.sort((a, b) => a.far - b.far);
+  }
+
   pickAt(x, y) {
-    if (this.phase !== 'hunt') return null;
+    if (!['hunt', 'lobby'].includes(this.phase)) return null;
     const { ray } = this.ray(x, y); let best = null;
     for (const t of this.targets()) {
       const d = ray.distanceSqToPoint(t.c); const far = t.c.distanceTo(ray.origin);
@@ -118,7 +148,7 @@ export class Stage {
   tapFloor(x, y) {
     const { ray } = this.ray(x, y); if (ray.direction.y > -0.05) return;
     const p = ray.origin.clone().addScaledVector(ray.direction, -ray.origin.y / ray.direction.y);
-    this.walkTo(clamp(p.x, -8.9, 7.5), p.z);
+    this.walkTo(clamp(p.x, -8.9, 7.5), p.z); const [rx, rz] = this.route.at(-1); this.ring.position.set(rx, 0.02, rz); this.ringed = 1;
   }
 
   // ---- walking by itself ----
@@ -132,6 +162,11 @@ export class Stage {
     return { x: x + Math.sin(p.root.rotation.y) * 1.05, z: z + Math.cos(p.root.rotation.y) * 1.05, at, person: p };
   }
 
+  // Walks to a part of the coach and turns to what is there.
+  // A phone held upright shows too little to see a whole compartment, so it faces `first`, what matters most there.
+  visit(id, first) { const s = STOPS[id]; const at = innerWidth < innerHeight && first && this.viewOf(first)?.at; this.leaveFocus(); this.walkTo(s.x, s.z, { at: at || s.at }); }
+  turnBack() { if (this.still || this.focus) return; this.route = null; this.aim = { r: wrap(this.me.r + Math.PI), pitch: -0.06 }; }
+
   goTo(id, use) { const view = this.viewOf(id); if (!view) return; this.leaveFocus(); this.walkTo(view.x, view.z, { id, use, at: view.at }); }
 
   walkTo(x, z, end = {}) {
@@ -139,7 +174,7 @@ export class Stage {
     // Step into the aisle, along it, and out again.
     const route = []; const { me } = this;
     if (Math.abs(cx - me.x) > 0.5) { if (me.z < 0.32 || me.z > 0.9) route.push([me.x, 0.55]); route.push([cx, clamp(cz, 0.45, 0.75)]); }
-    route.push([cx, cz]); this.route = route; this.end = end;
+    route.push([cx, cz]); this.route = route; this.end = end; this.ringed = 0; this.on.moved?.();
   }
 
   nearest(x, z) {
@@ -173,11 +208,13 @@ export class Stage {
   // ---- pictures for the cards ----
 
   snap(kind, name) { return new Promise((done) => { (this.shots ??= []).push({ kind, name, done }); }); }
+  // An object seen from all sides, so that it can be turned round on its clue card.
+  spin(name) { return new Promise((done) => { (this.shots ??= []).push({ kind: 'spin', name, done }); }); }
   async takePicture({ kind, name, done }) {
-    let subject; let person;
+    let subject; let person; let round;
     try {
       const room = new THREE.Scene(); room.environment = this.scene.environment; room.environmentIntensity = 0.55;
-      const front = new THREE.DirectionalLight('#fff3df', 2.6); front.position.set(1.5, 2.4, 3); const back = new THREE.DirectionalLight('#a9c8ff', 1.4); back.position.set(-2, 2, -2); room.add(front, back);
+      const front = new THREE.DirectionalLight('#fff3df', 2.6); front.position.set(1.5, 2.4, 3); front.target.position.set(0, 0, 0); const back = new THREE.DirectionalLight('#a9c8ff', 1.4); back.position.set(-2, 2, -2); room.add(front, back);
       const cam = new THREE.PerspectiveCamera(24, kind === 'person' ? 0.86 : 1, 0.01, 20);
       if (kind === 'person') {
         person = new Person(room, { id: 'photo', model: name, gender: /Female/.test(name) ? 'female' : 'male' }); await person.ready; person.blink = 5; person.update(0.02); person.root.updateMatrixWorld(true);
@@ -185,20 +222,26 @@ export class Stage {
       } else {
         subject = await this.coach.place(name, 0, 0, 0, { size: 1, only: { vintage_suitcase: /_01_/, bananas: /bunch/, binder_notebook: /^binder_notebook$/ }[name], tilt: ['clipboard', 'binder_notebook', 'cassette_player', 'vintage_pocket_watch'].includes(name) ? (name === 'clipboard' || name === 'binder_notebook' ? 0.9 : 0) : 0, turn: 0.5 });
         room.add(subject); const c = new THREE.Box3().setFromObject(subject).getCenter(new THREE.Vector3()); cam.position.set(c.x, c.y + 0.75, c.z + 2.75); cam.lookAt(c);
+        if (kind === 'spin') { round = new THREE.Group(); round.position.copy(c); room.add(round, front.target, back.target); round.attach(cam); for (const l of [front, back]) { round.attach(l); round.attach(l.target); } }
       }
       await new Promise((r) => { this.before = r; }); // draw it just before a normal frame, so that it is never seen
-      const r = this.renderer; const size = Math.min(320, innerHeight, innerWidth); const w = kind === 'person' ? Math.round(size * 0.86) : size; const k = r.getPixelRatio();
+      const r = this.renderer; const size = Math.min(320, innerHeight, innerWidth); const w = kind === 'person' ? Math.round(size * 0.86) : size; const k = r.getPixelRatio(); const turns = round ? 24 : 1; const cols = round ? 6 : 1;
       r.setRenderTarget(null); r.setViewport(0, innerHeight - size, w, size); r.setScissor(0, innerHeight - size, w, size); r.setScissorTest(true); r.setClearColor(kind === 'person' ? '#aebfb4' : '#235246', 1);
-      cam.updateProjectionMatrix(); cam.updateMatrixWorld(); const shadows = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false; r.render(room, cam); r.shadowMap.autoUpdate = shadows;
-      const out = document.createElement('canvas'); out.width = w; out.height = size; out.getContext('2d').drawImage(r.domElement, 0, 0, w * k, size * k, 0, 0, w, size);
-      r.setScissorTest(false); r.setViewport(0, 0, innerWidth, innerHeight); r.setClearColor(0, 1); done(out.toDataURL('image/webp', 0.86));
+      cam.updateProjectionMatrix(); const shadows = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false;
+      const out = document.createElement('canvas'); out.width = w * cols; out.height = size * turns / cols; const ink = out.getContext('2d');
+      for (let i = 0; i < turns; i++) {
+        if (round) round.rotation.y = -i / turns * Math.PI * 2;
+        room.updateMatrixWorld(); cam.updateMatrixWorld(); r.render(room, cam);
+        ink.drawImage(r.domElement, 0, 0, w * k, size * k, (i % cols) * w, Math.floor(i / cols) * size, w, size);
+      }
+      r.shadowMap.autoUpdate = shadows; r.setScissorTest(false); r.setViewport(0, 0, innerWidth, innerHeight); r.setClearColor(0, 1); done(round ? { image: out, size, turns, cols } : out.toDataURL('image/webp', 0.86));
     } catch (err) { console.warn('picture', name, err); done(null); } finally { person?.remove(); subject?.removeFromParent(); this.shooting = false; }
   }
 
   // ---- the state of the game ----
 
   time(phase) {
-    const goal = { lobby: 'dusk', dark: 'storm', brief: 'storm', hunt: 'storm', accuse: 'night', reveal: 'dawn' }[phase];
+    const goal = { lobby: 'dusk', intro: 'night', dark: 'storm', brief: 'storm', hunt: 'storm', accuse: 'night', reveal: 'dawn' }[phase];
     this.world.goal = TIMES[goal];
     this.speed = { lobby: 0, accuse: 6, reveal: 0 }[phase] ?? 19;
     if (phase === 'lobby') this.world.arrive();
@@ -208,10 +251,11 @@ export class Stage {
     if (phase === this.phase) return; if (this.idling) return; const was = this.phase; this.phase = phase; this.time(phase);
     if (phase === 'dark') { this.darkAt = performance.now(); this.leaveFocus(); }
     if (phase === 'reveal') { this.world.arrive(); this.world.settle(); }
-    if (was === 'lobby' && phase !== 'dark') this.world.settle();
-    this.still = ['dark', 'brief', 'reveal'].includes(phase);
+    if (was === 'lobby' && phase !== 'intro') this.world.settle();
+    this.still = ['intro', 'dark', 'brief', 'reveal'].includes(phase);
     if (this.still) { this.route = null; this.keys.clear(); }
-    if (['brief', 'hunt', 'accuse'].includes(phase) && this.world.station.visible) { this.world.station.visible = false; this.world.speed = this.speed; this.world.settle(); }
+    if (phase === 'dark') Object.assign(this.me, { x: bayX(3) - 0.2, z: 0.6, r: -Math.PI / 2, pitch: -0.05 }), this.aim = null;
+    if (['dark', 'brief', 'hunt', 'accuse'].includes(phase) && this.world.station.visible) { this.world.station.visible = false; this.world.speed = this.speed; this.world.settle(); }
     if (phase === 'brief') { Object.assign(this.me, { x: bayX(2) + 0.12, z: 0.62, r: Math.PI + 0.42, pitch: -0.3 }); this.aim = null; }
     if (phase === 'hunt') { this.aim = { r: this.me.r, pitch: -0.12 }; }
   }
@@ -230,9 +274,12 @@ export class Stage {
       }
       const t = new Person(this.scene, { id: 'tte', model: state.tte.model, gender: 'male' }); t.root.position.set(6.25, 0, -0.72); t.root.rotation.y = 0.5; t.idle = 'idle_look_around'; this.people.set('tte', t);
       const d = new Person(this.scene, { id: 'body', model: state.victim.model, gender: /Female/.test(state.victim.model) ? 'female' : 'male', pose: 'dead' });
-      d.root.position.set(bayX(2) - 0.83, 0.58, 0.2); d.root.visible = !['lobby', 'dark'].includes(state.phase); this.people.set('body', d); d.ready.then(() => { if (!d.gone) this.coach.cover(d); });
+      d.root.position.set(bayX(2) - 0.83, 0.58, 0.2); this.people.set('body', d);
+      // Until the lights go out, the victim is sitting there alive.
+      const seat = seatOf('2a'); const a = new Person(this.scene, { id: 'victim', model: state.victim.model, gender: d.gender, pose: 'sit' }); a.root.position.set(seat.x, 0, seat.z); a.root.rotation.y = seat.r; this.people.set('victim', a); d.ready.then(() => { if (!d.gone) this.coach.cover(d); });
     }
-    const body = this.people.get('body'); if (body) body.root.visible = !['lobby', 'dark'].includes(state.phase) && state.phase !== 'reveal'; if (body && this.coach.sheet) this.coach.sheet.visible = body.root.visible;
+    const body = this.people.get('body'); if (body) body.root.visible = ['brief', 'hunt', 'accuse'].includes(state.phase); if (body && this.coach.sheet) this.coach.sheet.visible = body.root.visible;
+    this.alive = ['lobby', 'intro'].includes(state.phase);
     for (const p of state.players) if (p.id !== state.you) {
       let q = this.people.get(p.id);
       if (!q || q.name !== p.model) { q?.remove(); q = new Person(this.scene, { id: p.id, model: p.model, gender: p.voice }); q.player = true; q.root.position.set(p.at.x, 0, p.at.z); q.goal = p.at; this.people.set(p.id, q); }
@@ -250,18 +297,21 @@ export class Stage {
   step(dt) {
     const { me } = this; let f = 0; let s = 0;
     if (!this.still && !this.focus) {
-      f = (this.keys.has('f') - this.keys.has('b')) - this.stick.y; s = (this.keys.has('r') - this.keys.has('l')) + this.stick.x;
-      me.r = wrap(me.r + (this.keys.has('tl') - this.keys.has('tr')) * dt * 1.9);
+      // One thumb is enough: the stick walks forwards and backwards, and turns.
+      f = (this.keys.has('f') - this.keys.has('b')) - (Math.abs(this.stick.y) > 0.18 ? this.stick.y : 0); s = this.keys.has('r') - this.keys.has('l');
+      const turn = this.keys.has('tl') - this.keys.has('tr') - (Math.abs(this.stick.x) > 0.18 ? this.stick.x : 0); if (turn) { me.r = wrap(me.r + turn * dt * 1.9); this.aim = null; this.route = null; }
     }
     const push = Math.hypot(f, s);
     if (push > 0.05) {
+      if (!this.pushing) { this.pushing = true; this.on.moved?.(); }
       this.route = null; this.aim = null; const k = SPEED * dt / Math.max(1, push);
       const dx = (Math.sin(me.r) * f - Math.cos(me.r) * s) * k; const dz = (Math.cos(me.r) * f + Math.sin(me.r) * s) * k;
       if (inside(me.x + dx, me.z)) me.x += dx; else this.slip(dx, 0);
       if (inside(me.x, me.z + dz)) me.z += dz;
-    } else if (this.route) {
+    } else if ((this.pushing = false) || this.route) {
       const [tx, tz] = this.route[0]; const dx = tx - me.x; const dz = tz - me.z; const d = Math.hypot(dx, dz);
-      const pace = SPEED * 1.35 * dt;
+      // Long walks go faster, and the last steps are slow again.
+      const pace = SPEED * (this.route.length > 1 ? clamp(d, 1.6, 2.7) : 1.5) * dt;
       if (d <= pace) { me.x = tx; me.z = tz; this.route.shift(); if (!this.route.length) this.arrive(); }
       else {
         me.x += dx / d * pace; me.z += dz / d * pace;
@@ -276,6 +326,9 @@ export class Stage {
   slip(dx) { const { me } = this; for (const n of [0.02, -0.02]) if (inside(me.x + dx, me.z + n * 8)) { me.z += n; return; } }
 
   view(dt) {
+    // While a panel covers the right side of the screen, the picture slides left so the person stays in the open part.
+    const covered = innerWidth > innerHeight ? (this.covered ?? 0) / 2 : 0; const slid = this.slid ?? 0; this.slid = Math.abs(covered - slid) < 0.002 ? covered : ease(slid, covered, 5, dt);
+    if (this.slid) this.camera.setViewOffset(innerWidth, innerHeight, this.slid * innerWidth, 0, innerWidth, innerHeight); else if (this.camera.view?.enabled) this.camera.clearViewOffset();
     const { me, camera } = this; const t = this.t;
     const bob = Math.sin(this.paces) * 0.018 * this.walking; const moving = this.world.speed / 19;
     const eye = v(me.x + Math.sin(t * 1.7) * 0.004 * moving, EYES + bob + Math.sin(t * 11) * 0.0022 * moving, me.z + Math.sin(t * 2.3) * 0.007 * moving);
@@ -284,7 +337,7 @@ export class Stage {
       // Lean in to about the height of the other person's eyes.
       const at = this.focus.person ? this.focus.person.headAt(this.focus.at) : this.focus.at;
       const goal = at.clone().add(eye.clone().sub(at).setY(0).normalize().multiplyScalar(this.focus.person ? 0.92 : 0.62)); goal.y = this.focus.person ? at.y + 0.05 : at.y + 0.62;
-      this.lean = ease(this.lean ?? 0, 1, 3.2, dt); this.leanTo = goal; this.leanAt = at.clone(); if (this.focus.person) this.leanAt.y -= innerWidth < innerHeight ? 0.29 : 0.1;
+      this.lean = ease(this.lean ?? 0, 1, 3.2, dt); this.leanTo = goal; this.leanAt = at.clone(); if (this.focus.person) this.leanAt.y -= innerWidth < innerHeight ? 0.25 : 0.1;
       const d = at.clone().sub(eye); me.r = wrap(me.r + wrap(Math.atan2(d.x, d.z) - me.r) * (1 - Math.exp(-4 * dt))); me.pitch = ease(me.pitch, Math.atan2(d.y, Math.hypot(d.x, d.z)), 4, dt); fov = Math.min(this.fov, innerWidth < innerHeight ? 70 : 50);
     } else this.lean = ease(this.lean ?? 0, 0, 5, dt);
     camera.position.copy(eye); camera.rotation.set(me.pitch, me.r + Math.PI, Math.sin(t * 1.3) * 0.0022 * moving, 'YXZ');
@@ -331,9 +384,11 @@ export class Stage {
         p.root.rotation.y += wrap(p.goal.r - p.root.rotation.y) * (1 - Math.exp(-8 * dt)); p.walkSpeed = SPEED; p.want({ walking: d > 0.06, talking: now < (p.talkUntil ?? 0) });
       } else p.want({ talking: now < (p.talkUntil ?? 0) });
       const far = Math.abs(p.root.position.x - this.me.x);
-      if (p.id !== 'body') p.root.visible = far < 9;
+      if (p.id === 'victim') p.root.visible = far < 9 && this.alive; else if (p.id !== 'body') p.root.visible = far < 9;
       if (far < 9) p.update(dt, far < 2.6 || this.focus?.id === p.id ? eye : null);
     }
+    this.ringed = Math.max(0, (this.ringed ?? 0) - dt * (this.route ? 0.25 : 2.5)); this.ring.visible = this.ringed > 0; this.ring.material.opacity = this.ringed; this.ring.scale.setScalar(1.25 - this.ringed * 0.25);
+    this.on.marks(this.marks());
     if (this.composer && !this.plain) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
     this.report(now); this.pace(dt);
   }
@@ -344,12 +399,11 @@ export class Stage {
     const key = `${me.x.toFixed(2)}|${me.z.toFixed(2)}|${me.r.toFixed(1)}`; if (key !== this.sent) { this.sent = key; this.on.move(me.x, me.z, me.r); }
     this.on.place(placeAt(me.x), me.x);
     let best = null;
-    if (this.phase === 'hunt' && !this.focus) {
+    if (this.phase === 'hunt' && !this.focus && !this.still) {
       const dir = this.camera.getWorldDirection(v(0, 0, 0)); const eye = this.camera.position;
-      for (const t of this.targets()) { const d = t.c.clone().sub(eye); const far = d.length(); if (far > 2.5) continue; const score = d.normalize().dot(dir) - far * 0.06; if (score > 0.7 && (!best || score > best.score)) best = { id: t.id, score, c: t.c }; }
+      for (const t of this.targets()) { const d = t.c.clone().sub(eye); const far = d.length(); if (far > 2.5) continue; const score = d.normalize().dot(dir) - far * 0.06; if (score > 0.6 && (!best || score > best.score)) best = { id: t.id, score }; }
     }
-    const at = best && best.c.clone().project(this.camera);
-    this.on.near(best ? { id: best.id, x: (at.x + 1) / 2 * innerWidth, y: (1 - at.y) / 2 * innerHeight } : null);
+    this.on.near(best?.id ?? null);
   }
 
   // Lowers the quality by itself on a slow machine.

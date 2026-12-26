@@ -21,8 +21,10 @@ Write in ${LANGUAGES[lang].name}, in ${LANGUAGES[lang].name} script, the way peo
 
 // Says something from the case file. `script` is the exact content, in English.
 // `question` is only ever one of the game's own questions: what a player typed or said must not steer words that others hear.
-export async function perform(sarvam, s, script, question, lang) {
-  const system = `${speech(s, lang)}
+// How to speak to this detective: "sir" is wrong for a woman.
+const listener = (voice) => (voice ? ` The detective is a ${voice === 'female' ? 'woman: never call her sir, sahab or brother' : 'man: never call him madam or sister'}.` : '');
+export async function perform(sarvam, s, script, question, lang, voice) {
+  const system = `${speech(s, lang)}${listener(voice)}
 
 The user gives you what ${s.name} says, in English, and sometimes the question before it. Say that in ${LANGUAGES[lang].name}. Keep every fact, name, number and place exactly. Do not add any new fact, person, object or place, and do not leave anything out. You may add at most three words of feeling that suit the manner.`;
   const out = await sarvam.chat(system, `${question ? `Question: ${question}\n` : ''}Answer: ${script}`, { temperature: 0.3, max_tokens: 700 }).catch(() => '');
@@ -31,9 +33,9 @@ The user gives you what ${s.name} says, in English, and sometimes the question b
 }
 
 // Small talk, where the case file has nothing to say.
-export async function chat(sarvam, c, s, question, lang, recent) {
+export async function chat(sarvam, c, s, question, lang, recent, voice) {
   const facts = [answer(c, s, 'self', new Set()).say, s.motive, claimOf(c, s).say];
-  const system = `${speech(s, lang)}
+  const system = `${speech(s, lang)}${listener(voice)}
 
 What ${s.name} knows:
 ${facts.map((f) => `- ${f}`).join('\n')}
@@ -44,5 +46,5 @@ Use only the facts above. If the answer is not there, say honestly that you do n
   const user = `${recent.map((r) => `Detective: ${r.q}\n${s.name}: ${r.a}`).join('\n')}\nDetective: ${question}\n${s.name}:`;
   const out = await sarvam.chat(system, user, { temperature: 0.4, max_tokens: 500 }).catch(() => '');
   if (out && looksTranslated(out, `${question}${'.'.repeat(200)}`, lang)) return out.replace(/^["“]|["”]$/g, '');
-  return perform(sarvam, s, 'I do not know anything about that. Ask me about tonight.', '', lang);
+  return perform(sarvam, s, 'I do not know anything about that. Ask me about tonight.', '', lang, voice);
 }

@@ -12,7 +12,7 @@ import { Room } from './room.js';
 
 const PUBLIC = new URL('../public/', import.meta.url);
 const THREE = new URL('../node_modules/three/', import.meta.url);
-const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', glb: 'model/gltf-binary', webp: 'image/webp', woff2: 'font/woff2' };
+const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', json: 'application/json; charset=utf-8', glb: 'model/gltf-binary', webp: 'image/webp', woff2: 'font/woff2' };
 const BIG = new Set(['glb', 'webp', 'woff2']); // already compressed, so sent straight from the disk
 // Only these files are ever served.
 const FILES = { '/': [new URL('index.html', PUBLIC), 'html'] };
@@ -172,7 +172,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {} }) 
         case 'look': return room.look(player, String(msg.thing));
         case 'hint': return room.hint(player);
         case 'start': return room.start();
-        case 'ready': return room.markReady(player);
+        case 'ready': return room.markReady(player, String(msg.phase));
         case 'accuse': return room.vote(player, String(msg.target));
         case 'confused': return room.confused(player, Number(msg.id));
         case 'leave': room.leave(player); player = null; room = null; return;

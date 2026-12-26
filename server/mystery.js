@@ -10,21 +10,35 @@ export function shuffle(list) {
   return out;
 }
 
-// The people. `model` is a file in public/models/people.
+// The people. `model` is a file in public/models/people. Their names come from their home state, unless they have their own.
 const SUSPECTS = [
   { model: 'Female_Adult_06', gender: 'female', look: 'a woman of 35 in a green kurta and white dupatta', names: ['Noor', 'Salma', 'Farida'] },
-  { model: 'Female_Adult_03', gender: 'female', look: 'a woman of 27 in a purple kurti', names: ['Meena', 'Pooja', 'Kavya'] },
-  { model: 'Female_Adult_09', gender: 'female', look: 'a woman of 45 in a brown cardigan', names: ['Sudha', 'Lata', 'Geeta'] },
-  { model: 'Business_Female_04', gender: 'female', look: 'a woman of 38 in a smart black suit', names: ['Anjali', 'Ritu', 'Nandini'] },
-  { model: 'Medical_Female_02', gender: 'female', look: 'a woman of 34 in a white doctor\'s coat', job: 'doctor', names: ['Dr Leela', 'Dr Asmita', 'Dr Priya'] },
+  { model: 'Female_Adult_03', gender: 'female', look: 'a woman of 27 in a purple kurti' },
+  { model: 'Female_Adult_09', gender: 'female', look: 'a woman of 45 in a brown cardigan' },
+  { model: 'Business_Female_04', gender: 'female', look: 'a woman of 38 in a smart black suit' },
+  { model: 'Medical_Female_02', gender: 'female', look: 'a woman of 34 in a white doctor\'s coat', job: 'doctor' },
   { model: 'Male_Adult_15', gender: 'male', look: 'a man of 36 in a white kurta and cap', names: ['Imran', 'Yusuf', 'Kabir'] },
-  { model: 'Male_Adult_17', gender: 'male', look: 'a man of 25 in a sports jacket', names: ['Rohan', 'Arjun', 'Vicky'] },
-  { model: 'Male_Adult_05', gender: 'male', look: 'a man of 58 with a grey beard and a travel vest', names: ['Bhavesh', 'Ramesh', 'Mohan'] },
-  { model: 'Male_Adult_07', gender: 'male', look: 'a man of 42 in a grey jacket', names: ['Suresh', 'Dinesh', 'Prakash'] },
-  { model: 'Business_Male_06', gender: 'male', look: 'a man of 33 in a white shirt', names: ['Nikhil', 'Karan', 'Sanjay'] },
-  { model: 'Medical_Male_01', gender: 'male', look: 'a man of 40 in a white doctor\'s coat', job: 'doctor', names: ['Dr Iyer', 'Dr Bose', 'Dr Menon'] },
-  { model: 'Police_Male_01', gender: 'male', look: 'a man of 44 in a blue constable\'s uniform', job: 'constable', names: ['Constable Yadav', 'Constable Pawar', 'Constable Das'] },
+  { model: 'Male_Adult_17', gender: 'male', look: 'a man of 25 in a sports jacket' },
+  { model: 'Male_Adult_05', gender: 'male', look: 'a man of 58 with a grey beard and a travel vest' },
+  { model: 'Male_Adult_07', gender: 'male', look: 'a man of 42 in a grey jacket' },
+  { model: 'Business_Male_06', gender: 'male', look: 'a man of 33 in a white shirt' },
+  { model: 'Medical_Male_01', gender: 'male', look: 'a man of 40 in a white doctor\'s coat', job: 'doctor' },
+  { model: 'Police_Male_01', gender: 'male', look: 'a man of 44 in a blue constable\'s uniform', job: 'constable' },
 ];
+// Every passenger comes from a different state and speaks its language. The detective needs an interpreter.
+const HOMES = {
+  'hi-IN': { state: 'Uttar Pradesh', female: ['Sudha', 'Poonam', 'Rekha'], male: ['Ramesh', 'Dinesh', 'Suresh'], family: ['Yadav', 'Verma', 'Mishra'] },
+  'gu-IN': { state: 'Gujarat', female: ['Hetal', 'Kinjal', 'Komal'], male: ['Bhavesh', 'Jignesh', 'Chirag'], family: ['Patel', 'Shah', 'Desai'] },
+  'ta-IN': { state: 'Tamil Nadu', female: ['Meenakshi', 'Kavitha', 'Selvi'], male: ['Murugan', 'Senthil', 'Karthik'], family: ['Iyer', 'Raman', 'Selvam'] },
+  'bn-IN': { state: 'West Bengal', female: ['Mou', 'Shreya', 'Rupa'], male: ['Subho', 'Tapan', 'Anirban'], family: ['Bose', 'Sen', 'Ghosh'] },
+  'mr-IN': { state: 'Maharashtra', female: ['Sayali', 'Vaishali', 'Manjiri'], male: ['Nilesh', 'Tushar', 'Prasad'], family: ['Pawar', 'Joshi', 'Kulkarni'] },
+  'te-IN': { state: 'Telangana', female: ['Lavanya', 'Swathi', 'Padma'], male: ['Srinu', 'Naveen', 'Raju'], family: ['Reddy', 'Rao', 'Naidu'] },
+  'kn-IN': { state: 'Karnataka', female: ['Chaitra', 'Bhavya', 'Shilpa'], male: ['Manju', 'Girish', 'Basava'], family: ['Gowda', 'Hegde', 'Shetty'] },
+  'ml-IN': { state: 'Kerala', female: ['Anju', 'Sindhu', 'Lekha'], male: ['Unni', 'Biju', 'Vishnu'], family: ['Menon', 'Nair', 'Pillai'] },
+  'pa-IN': { state: 'Punjab', female: ['Harpreet', 'Simran', 'Jasleen'], male: ['Gurdeep', 'Harjit', 'Balwant'], family: ['Gill', 'Sandhu', 'Dhillon'] },
+  'od-IN': { state: 'Odisha', female: ['Sasmita', 'Lopa', 'Itishree'], male: ['Bikash', 'Debasis', 'Sushant'], family: ['Das', 'Mohanty', 'Panda'] },
+};
+const TITLES = { doctor: 'Dr', constable: 'Constable' };
 const VICTIMS = [
   { model: 'Male_Adult_03', gender: 'male', look: 'an old man in a tweed coat', names: ['Seth Dhaniram', 'Seth Gokuldas', 'Seth Girdhari'] },
   { model: 'Business_Male_04', gender: 'male', look: 'a bald man of 60 in a waistcoat', names: ['Mr Malhotra', 'Mr Saxena', 'Mr Khanna'] },
@@ -117,11 +131,12 @@ const pronouns = (gender) => (gender === 'female' ? { he: 'she', his: 'her', him
 const fill = (text, words) => text.replace(/\{(\w+)\}/g, (_, k) => words[k]);
 
 export function plot() {
-  const cast = [];
+  const cast = []; const homes = shuffle(Object.keys(HOMES));
   for (const s of shuffle(SUSPECTS)) {
     if (cast.length === 5) break;
     if (cast.filter((c) => c.gender === s.gender).length === 3 || (s.job && cast.some((c) => c.job))) continue;
-    cast.push({ ...s, name: pick(s.names) });
+    const lang = homes.pop(); const home = HOMES[lang];
+    cast.push({ ...s, lang, home: home.state, name: s.job ? `${TITLES[s.job]} ${pick(home.family)}` : pick(s.names ?? home[s.gender]) });
   }
   const seats = shuffle(['1a', '1b', '3a', '3b', '4a', '4b']);
   const manners = shuffle(MANNERS);
@@ -237,21 +252,25 @@ export const THINGS = ['body', 'diary', 'bin', 'register', 'luggage', 'fuse', 's
 export function clueCards(c) {
   const n = (id) => c.person(id).name;
   const two = (ids) => { const [a, b] = c.suspects.filter((s) => ids.includes(s.id)); return `${a.name} and ${b.name}`; };
-  const v = c.victim; const w = c.weapon;
-  return {
-    body: { title: 'The body', text: `${v.name} ${w.cause}, a little after 11. ${fill(c.trace.found, v)} It must have come from the murderer.`, icon: 'body' },
-    diary: { title: 'The diary', text: `${v.name} wrote tonight: "${c.diary}"`, icon: 'binder_notebook' },
-    bin: { title: `In the dustbin: ${w.name.replace(/^the /, '')}`, text: `Somebody threw away ${w.name} from the pantry shelf. ${w.mark} This is the murder weapon.`, icon: w.model },
-    register: { title: 'The pantry register', text: `Everything was on the shelf at 10:30. After that, only two people came to the pantry: ${two(c.could.weapon)}.`, icon: 'clipboard', proves: { weapon: c.could.weapon } },
-    luggage: { title: `The bags: ${c.trace.name}`, text: `${c.trace.owners}: ${two(c.could.trace)}.`, icon: 'vintage_suitcase', proves: { trace: c.could.trace } },
-    fuse: { title: 'The fuse box', text: `Lightning blew the fuse at 11:00. Sharma ji changed it, and ${n(c.helper)} held the torch for him until the lights came back at 11:06.`, icon: 'vintage_flashlight', proves: { clear: [c.helper] } },
-    secret: { title: `Found: ${c.secret.name}`, text: `${c.secret.name[0].toUpperCase()}${c.secret.name.slice(1)}, dropped ${c.lie.spot === 'door' ? 'near the back door' : 'by the washroom'}. ${n(c.liar)}'s name is on it. What was ${n(c.liar)} doing there?`, icon: c.secret.model, proves: { doubt: [c.liar] } },
-    pair: { title: 'Two people who were together', text: `${n(c.pair[0])} and ${n(c.pair[1])} were together in compartment ${c.person(c.pair[0]).bay} all through the dark. Neither of them left.`, icon: 'person', proves: { clear: c.pair } },
-    empty: { title: 'An empty berth', text: `${n(c.pair[0])} saw that ${n(c.liar)}'s berth was empty when the lights went out. ${n(c.liar)} said: asleep in compartment ${c.person(c.liar).bay}. That was a lie.`, icon: 'person', proves: { doubt: [c.liar] } },
-    ran: { title: 'Running in the dark', text: `${n(c.pair[1])} heard somebody run to the pantry, and then something heavy fell into the dustbin there.`, icon: 'person' },
-    quarrel: { title: 'A quarrel', text: `Before the lights went out, ${n(c.helper)} heard ${v.name} say: "Tomorrow everyone will know." The answer was too quiet to hear.`, icon: 'person' },
-    truth: { title: `Nobody was ${c.lie.spot === 'door' ? 'in' : 'at'} ${c.lie.place}`, text: `${n(c.liar)} was really ${c.lie.hid}, and saw that nobody was ${c.lie.spot === 'door' ? 'in' : 'at'} ${c.lie.place}. Somebody else is lying about it.`, icon: 'person', proves: { clear: [c.liar] } },
+  const v = c.victim; const w = c.weapon; const liar = n(c.liar);
+  // `means` helps the player to think. `about` is the people to ask next, always in the order they sit, so that it gives nothing away.
+  const seated = (ids) => c.suspects.map((s) => s.id).filter((id) => ids.includes(id));
+  const cards = {
+    body: { title: 'The body', text: `${v.name} ${w.cause}, a little after 11. ${fill(c.trace.found, v)} It must have come from the murderer.`, means: 'Whose is it? The bags in compartment 1 may tell you.', icon: 'body' },
+    diary: { title: 'The diary', text: `${v.name} wrote tonight: "${c.diary}"`, means: 'So the murderer had a secret to hide.', icon: 'binder_notebook' },
+    bin: { title: `In the dustbin: ${w.name.replace(/^the /, '')}`, text: `Somebody threw away ${w.name} from the pantry shelf. ${w.mark} This is the murder weapon.`, means: 'The pantry register shows who could have taken it.', icon: w.model },
+    register: { title: 'The pantry register', text: `Everything was on the shelf at 10:30. After that, only two people came to the pantry: ${two(c.could.weapon)}.`, means: 'The murderer is one of these two.', about: c.could.weapon, icon: 'clipboard', proves: { weapon: c.could.weapon } },
+    luggage: { title: `The bags: ${c.trace.name}`, text: `${c.trace.owners}: ${two(c.could.trace)}.`, means: 'The murderer is one of these two.', about: c.could.trace, icon: 'vintage_suitcase', proves: { trace: c.could.trace } },
+    fuse: { title: 'The fuse box', text: `Lightning blew the fuse at 11:00. Sharma ji changed it, and ${n(c.helper)} held the torch for him until the lights came back at 11:06.`, means: `${n(c.helper)} cannot be the murderer.`, about: [c.helper], icon: 'vintage_flashlight', proves: { clear: [c.helper] } },
+    secret: { title: `Found: ${c.secret.name}`, text: `${c.secret.name[0].toUpperCase()}${c.secret.name.slice(1)}, dropped ${c.lie.spot === 'door' ? 'near the back door' : 'by the washroom'}. ${n(c.liar)}'s name is on it. What was ${n(c.liar)} doing there?`, means: `${liar} did not tell you the truth. Ask again.`, about: [c.liar], icon: c.secret.model, proves: { doubt: [c.liar] } },
+    pair: { title: 'Two people who were together', text: `${n(c.pair[0])} and ${n(c.pair[1])} were together in compartment ${c.person(c.pair[0]).bay} all through the dark. Neither of them left.`, means: 'Neither of them can be the murderer.', about: c.pair, icon: 'person', proves: { clear: c.pair } },
+    empty: { title: 'An empty berth', text: `${n(c.pair[0])} saw that ${n(c.liar)}'s berth was empty when the lights went out. ${n(c.liar)} said: asleep in compartment ${c.person(c.liar).bay}. That was a lie.`, means: `Ask ${liar} again: where were you really?`, about: [c.pair[0], c.liar], icon: 'person', proves: { doubt: [c.liar] } },
+    ran: { title: 'Running in the dark', text: `${n(c.pair[1])} heard somebody run to the pantry, and then something heavy fell into the dustbin there.`, means: 'Look inside that dustbin.', about: [c.pair[1]], icon: 'person' },
+    quarrel: { title: 'A quarrel', text: `Before the lights went out, ${n(c.helper)} heard ${v.name} say: "Tomorrow everyone will know." The answer was too quiet to hear.`, means: `${v.name} had found out something. The diary may say what.`, about: [c.helper], icon: 'person' },
+    truth: { title: `Nobody was ${c.lie.spot === 'door' ? 'in' : 'at'} ${c.lie.place}`, text: `${n(c.liar)} was really ${c.lie.hid}, and saw that nobody was ${c.lie.spot === 'door' ? 'in' : 'at'} ${c.lie.place}. Somebody else is lying about it.`, means: `Who told you: "${c.lie.short}"? That person lied.`, about: [c.liar], icon: 'person', proves: { clear: [c.liar] } },
   };
+  for (const k of Object.values(cards)) k.about = seated(k.about ?? []);
+  return cards;
 }
 
 export const claimOf = (c, s) => {
@@ -391,7 +410,11 @@ export function solution(c) {
   };
 }
 
+// How each passenger says hello before anything has happened.
+export const hello = (s) => `Hello! I am ${s.name}, and I come from ${s.home}. I am ${s.role}. ${s.tie}`;
+
 export const LINES = {
+  aboard: (v) => `Welcome aboard, detective. I am Sharma ji, your ticket examiner. The passenger in compartment 2 is ${v.name}, ${v.who}. People say that ${v.he} is ${v.nature}. Five more people are in this coach tonight, and all of them know ${v.him}. Come and meet them.`,
   welcome: (v, station) => `Ladies and gentlemen, this is Sharma ji, your ticket examiner. In the dark, somebody murdered ${v.name}. The doors stay locked until ${station}. The police will board there. Detective, find the murderer before we arrive.`,
   half: 'Half the journey is over, detective. The murderer is hoping that you are slow.',
   last: (station) => `One minute to ${station}, detective. Get ready to name the murderer.`,

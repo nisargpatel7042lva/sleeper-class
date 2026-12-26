@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { LANGUAGES } from './languages.js';
-import { DETECTIVES, LINES, STATIONS, THINGS, TTE, answer, applyStory, claimOf, clueCards, leads, pick, plot, questionsFor, solution, storyRequest } from './mystery.js';
+import { DETECTIVES, LINES, STATIONS, THINGS, TTE, answer, applyStory, claimOf, clueCards, hello, leads, pick, plot, questionsFor, solution, storyRequest } from './mystery.js';
 import { chat, findTopic, perform } from './suspects.js';
 
 export const MAX_PLAYERS = 4;
@@ -15,6 +15,7 @@ const BLOCKED = {
 const PHONE_LIKE = /(?:\p{Nd}[\s\-.,]*){8,}/u;
 
 const DEFAULT_TIMING = {
+  intro: 120_000, // meet the passengers
   dark: 9_000, // the lights fail, somebody screams
   brief: 45_000, // read the case file
   hunt: 600_000, // walk around, search, ask
@@ -50,7 +51,7 @@ export class Room {
     this.station = pick(STATIONS);
     this.has = new Set(); this.foundBy = new Map();
     this.claims = new Map(); this.asked = new Set(); this.talks = new Map();
-    this.votes = new Map(); this.ready = new Set(); this.result = null;
+    this.votes = new Map(); this.ready = new Set(); this.result = null; this.hellos = new Map();
     this.story = this.writeStory(this.case);
   }
 
@@ -81,6 +82,7 @@ export class Room {
     this.touched = Date.now();
     this.sync();
     if (this.phase !== 'lobby') this.showAll([player]);
+    if (this.phase === 'intro') this.introduce([player]);
     return { player };
   }
 
@@ -91,6 +93,7 @@ export class Room {
     player.send = send;
     player.online = true;
     this.sync();
+    if (this.phase === 'intro') this.introduce([player]);
     return player;
   }
 
@@ -141,7 +144,7 @@ export class Room {
   view(me) {
     const c = this.case; const { has } = this;
     const tr = (text) => (text == null || me.lang === 'en-IN' ? text : this.said.get(`${me.lang}|${text}`) ?? text);
-    const playing = !['lobby', 'dark'].includes(this.phase);
+    const playing = this.phase !== 'lobby'; const searching = ['brief', 'hunt', 'accuse'].includes(this.phase);
     const board = new Map(this.board().map((b) => [b.id, b]));
     return {
       type: 'state', code: this.code, phase: this.phase, round: this.round, you: me.id,
@@ -150,15 +153,15 @@ export class Room {
       // Who is on the train. The solution is never sent before the end.
       suspects: c.suspects.map((s) => {
         const b = board.get(s.id);
-        return { id: s.id, name: s.name, model: s.model, gender: s.gender, seat: s.seat, bay: s.bay, ...(playing ? { role: tr(s.role), claim: tr(b.claim), alibi: b.alibi, weapon: b.weapon, trace: b.trace, questions: questionsFor(c, s, has, this.asked).map((q) => ({ ...q, text: tr(q.text) })) } : {}) };
+        return { id: s.id, name: s.name, model: s.model, gender: s.gender, seat: s.seat, bay: s.bay, lang: s.lang, speaks: LANGUAGES[s.lang].native, ...(playing ? { role: tr(s.role), home: tr(s.home), tie: tr(s.tie), claim: tr(b.claim), alibi: b.alibi, weapon: b.weapon, trace: b.trace, questions: questionsFor(c, s, has, this.asked).map((q) => ({ ...q, text: tr(q.text) })) } : {}) };
       }),
       tte: TTE,
       victim: { name: c.victim.name, model: c.victim.model, ...(playing ? { who: tr(c.victim.who), nature: tr(c.victim.nature) } : {}) },
       title: playing ? tr(c.title) : null,
       secret: { model: c.secret.model, spot: c.lie.spot }, weapon: c.weapon.model, shelf: c.shelf,
-      clues: [...has].map((id) => ({ id, title: tr(this.cards[id].title), text: tr(this.cards[id].text), icon: this.cards[id].icon, by: this.foundBy.get(id) ?? null })),
+      clues: [...has].map((id) => ({ id, title: tr(this.cards[id].title), text: tr(this.cards[id].text), means: tr(this.cards[id].means), about: this.cards[id].about, icon: this.cards[id].icon, by: this.foundBy.get(id) ?? null })),
       total: Object.keys(this.cards).length,
-      leads: playing && this.phase !== 'reveal' ? leads(c, has, this.claims.size).map((l) => ({ ...l, text: tr(l.text), why: tr(l.why) })) : [],
+      leads: searching ? leads(c, has, this.claims.size).map((l) => ({ ...l, text: tr(l.text), why: tr(l.why) })) : [],
       myVote: this.votes.get(me.id) ?? null, ready: this.ready.has(me.id),
       result: this.phase === 'reveal' ? { ...this.result, who: tr(this.result.who), why: tr(this.result.why), proofs: this.result.proofs.map(tr) } : null,
     };
@@ -188,8 +191,8 @@ export class Room {
   // Every text on the screen now, in each detective's language.
   texts() {
     const c = this.case;
-    return [c.title, c.victim.who, c.victim.nature, ...c.suspects.map((s) => s.role), ...this.claims.values(),
-      ...[...this.has].flatMap((id) => [this.cards[id].title, this.cards[id].text]),
+    return [c.title, c.victim.who, c.victim.nature, ...c.suspects.flatMap((s) => [s.role, s.home, s.tie]), ...this.claims.values(),
+      ...[...this.has].flatMap((id) => [this.cards[id].title, this.cards[id].text, this.cards[id].means]),
       ...leads(c, this.has, this.claims.size).flatMap((l) => [l.text, l.why]),
       ...c.suspects.flatMap((s) => questionsFor(c, s, this.has, this.asked).map((q) => q.text)),
       ...(this.result ? [this.result.who, this.result.why, ...this.result.proofs] : [])];
@@ -216,6 +219,43 @@ export class Room {
     }));
   }
 
+  // Before anything happens, every passenger says hello in the language of their home state,
+  // and the detective's phone translates it.
+  introduce(players) {
+    const c = this.case;
+    for (const lang of new Set(players.map((p) => p.lang))) {
+      const to = (message) => { if (this.case === c && this.phase === 'intro') for (const p of players) if (p.lang === lang && p.online) p.send(message); };
+      for (const s of c.suspects) this.interpreted(s, hello(s), lang, (part) => to({ type: 'hello', id: s.id, ...part }), true).catch((err) => this.log('hello failed', err.message));
+    }
+  }
+
+  // Something a passenger says, in their own words and voice, and then the phone's translation of it.
+  // `tell` gets the pieces as soon as each one is ready: { native }, { text }, { part: 'native' | 'phone', audio }.
+  async interpreted(s, script, lang, tell, keep = false) {
+    const once = (key, make) => { if (!keep) return make(); if (!this.hellos.has(key)) this.hellos.set(key, make()); return this.hellos.get(key); };
+    const native = await once(s.id, () => perform(this.sarvam, s, script, '', s.lang));
+    await this.speakBoth(s, native, lang, tell, { meaning: script, once });
+  }
+
+  async speakBoth(s, native, lang, tell, { meaning, once = (_, make) => make(), timed = (_, p) => p, first } = {}) {
+    const voice = (text, l) => this.sarvam.speak(text, l, LANGUAGES[l][s.gender]).catch((err) => { this.log('voice failed', err.message); return null; });
+    if (lang === s.lang) {
+      tell({ text: native });
+      const audio = await once(`${s.id}|voice`, () => timed('voice', voice(native, s.lang)));
+      await first;
+      return tell({ part: 'native', audio });
+    }
+    tell({ native });
+    await Promise.all([
+      (async () => { const audio = await once(`${s.id}|voice`, () => timed('voice', voice(native, s.lang))); await first; tell({ part: 'native', audio }); })(),
+      (async () => {
+        const text = await once(`${s.id}|${lang}`, () => timed('translate', this.sarvam.translate(native, s.lang, lang, s.gender, meaning)));
+        tell({ native, text });
+        tell({ part: 'phone', audio: await once(`${s.id}|${lang}|voice`, () => timed('phone', voice(text, lang))) });
+      })(),
+    ]);
+  }
+
   // ---- questioning a suspect ----
 
   async ask(player, suspectId, { topic, text, audio, mime }) {
@@ -237,24 +277,31 @@ export class Room {
       if (audio) question = await timed('hear', this.sarvam.transcribe(audio, mime, player.lang));
       if (!question) return { error: 'I could not hear any words. Hold the button and speak a little longer.' };
       const id = ++this.lineId;
-      player.send({ type: 'line', id, from: player.id, to: s.id, own: true, text: tapped ? await this.translateCached(question, player.lang) : question });
+      const shown = tapped ? await this.translateCached(question, player.lang) : question;
+      player.send({ type: 'line', id, from: player.id, to: s.id, own: true, text: shown });
       this.toAll({ type: 'thinking', id: s.id, on: true });
+      // The phone says the question aloud in the passenger's language. Only the detective who asked hears it.
+      const first = s.lang === player.lang ? null : (async () => {
+        const native = tapped ? await this.translateCached(question, s.lang) : await this.sarvam.translate(question, player.lang, s.lang, player.voice);
+        player.send({ type: 'line', id, from: player.id, to: s.id, own: true, text: shown, native, lang: s.lang });
+        player.send({ type: 'audio', id, from: player.id, part: 'ask', audio: await this.sarvam.speak(native, s.lang, LANGUAGES[s.lang][player.voice]) });
+      })().catch((err) => this.log('question not spoken', err.message));
 
       const key = `${player.id}|${s.id}`;
       const recent = this.talks.get(key) ?? [];
       const about = tapped ? topic : await timed('understand', findTopic(this.sarvam, c, s, this.has, question, recent.slice(-2)));
       const said = answer(c, s, about, this.has);
       let reply;
-      if (said) reply = await timed('answer', perform(this.sarvam, s, said.say, tapped ? question : '', player.lang));
+      if (said) reply = await timed('answer', perform(this.sarvam, s, said.say, tapped ? question : '', s.lang, player.voice));
       else {
-        reply = await timed('answer', chat(this.sarvam, c, s, question, player.lang, recent.slice(-3)));
+        reply = await timed('answer', chat(this.sarvam, c, s, question, s.lang, recent.slice(-3), player.voice));
         // Small talk is the only thing the model writes freely, so it is checked before it is spoken.
-        if (await this.sarvam.unsafe(reply, { ai: true }).catch(() => 'unknown')) reply = await perform(this.sarvam, s, 'I do not want to talk about that. Ask me about tonight.', '', player.lang);
+        if (await this.sarvam.unsafe(reply, { ai: true }).catch(() => 'unknown')) reply = await perform(this.sarvam, s, 'I do not want to talk about that. Ask me about tonight.', '', s.lang, player.voice);
       }
       if (this.closed || this.phase !== 'hunt' || this.case !== c) return { ok: true };
       recent.push({ q: question, a: reply, topic: about }); this.talks.set(key, recent.slice(-4));
       this.asked.add(`${s.id}|${about}`);
-      await this.sayAs(s, reply, player, timed);
+      await this.sayAs(s, reply, player, { timed, meaning: said?.say, first });
       ms.total = Date.now() - started; this.log('answered', about, JSON.stringify(ms));
       this.learn(player, s, said);
       return { ok: true };
@@ -268,16 +315,13 @@ export class Room {
   }
 
   // The answer is heard by the detective who asked, and by any other detective standing close by.
-  async sayAs(s, reply, player, timed) {
+  async sayAs(s, reply, player, options) {
     const id = ++this.lineId;
     const near = this.online.filter((p) => p === player || Math.hypot(p.at.x - player.at.x, p.at.z - player.at.z) < EARSHOT);
-    await Promise.all([...new Set(near.map((p) => p.lang))].map(async (lang) => {
+    await Promise.all([...new Set(near.map((p) => p.lang))].map((lang) => {
       const to = (message) => { for (const p of near) if (p.lang === lang && p.online) p.send(message); };
-      const said = lang === player.lang ? reply : await this.sarvam.translate(reply, player.lang, lang, s.gender).catch(() => null);
-      if (!said) return;
-      to({ type: 'line', id, from: s.id, text: said });
-      const audio = await timed('voice', this.sarvam.speak(said, lang, LANGUAGES[lang][s.gender])).catch((err) => { this.log('voice failed', err.message); return null; });
-      to({ type: 'audio', id, from: s.id, audio });
+      return this.speakBoth(s, reply, lang, (part) => to({ type: 'audio' in part ? 'audio' : 'line', id, from: s.id, lang: s.lang, ...part }), options)
+        .catch((err) => { this.log('not translated', err.message); to({ type: 'line', id, from: s.id, lang: s.lang, native: reply, text: reply, untranslated: true }); });
     }));
   }
 
@@ -406,9 +450,17 @@ export class Room {
     this.starting = false;
     if (this.closed || !this.online.length) return;
     this.round++;
-    this.setPhase('dark', this.timing.dark, () => this.brief());
+    this.setPhase('intro', this.timing.intro, () => this.dark());
     this.showAll();
+    this.tte(LINES.aboard(this.case.victim));
+    this.introduce(this.online);
     for (const lang of new Set(this.online.map((p) => p.lang))) this.translateCached(LINES.welcome(this.case.victim, this.station), lang);
+  }
+
+  dark() {
+    if (this.phase !== 'intro') return;
+    this.ready.clear();
+    this.setPhase('dark', this.timing.dark, () => this.brief());
   }
 
   brief() {
@@ -416,8 +468,8 @@ export class Room {
     this.tte(LINES.welcome(this.case.victim, this.station));
   }
 
-  markReady(player) {
-    if (this.phase !== 'brief') return;
+  markReady(player, phase) {
+    if (!['intro', 'brief'].includes(this.phase) || phase !== this.phase) return;
     this.ready.add(player.id);
     this.sync();
     this.maybeFinishEarly();
@@ -447,8 +499,8 @@ export class Room {
   maybeFinishEarly() {
     const { online } = this;
     if (!online.length) return;
-    if (this.phase === 'brief' && online.every((p) => this.ready.has(p.id))) this.hunt();
-    else if (['hunt', 'accuse'].includes(this.phase) && online.every((p) => this.votes.has(p.id))) this.reveal();
+    const ready = online.every((p) => this.ready.has(p.id));
+    if (this.phase === 'intro') { if (ready) this.dark(); } else if (this.phase === 'brief') { if (ready) this.hunt(); } else if (['hunt', 'accuse'].includes(this.phase) && online.every((p) => this.votes.has(p.id))) this.reveal();
   }
 
   reveal() {

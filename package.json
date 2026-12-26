@@ -12,6 +12,7 @@
     "dev": "node --watch --env-file-if-exists=.env server/index.js",
     "mock": "node server/index.js --mock",
     "check": "node --env-file-if-exists=.env server/check.js",
+    "words": "node --env-file-if-exists=.env tools/words.js",
     "test": "node --test"
   },
   "dependencies": {

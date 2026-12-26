@@ -2,7 +2,7 @@
 import { THREE, clamp, ease, isPhone, model } from './kit.js';
 import { clone } from '/vendor/addons/utils/SkeletonUtils.js';
 
-const LEVEL = isPhone ? 'low' : 'mid';
+const LEVEL = isPhone ? 'low' : 'mid'; // one light model has a broken mouth, so it always uses 'mid'
 const REST = { female: 0.9233, male: 0.8952 }; // hip height of the people the animations were made with
 const UPPER = /Spine1|Spine2|Neck|Head|Clavicle|UpperArm|Forearm|Hand|Finger/;
 const clips = {};
@@ -30,7 +30,7 @@ export class Person {
   }
 
   async load() {
-    const [file, all] = await Promise.all([model(`people/${this.name}.${LEVEL}`), animations(this.gender)]);
+    const [file, all] = await Promise.all([model(`people/${this.name}.${this.name === 'Medical_Female_02' ? 'mid' : LEVEL}`), animations(this.gender)]);
     if (this.gone) return;
     const body = this.body = clone(file.scene);
     this.root.add(body);

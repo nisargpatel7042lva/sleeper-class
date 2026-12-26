@@ -1,34 +1,40 @@
 # Sleeper Class
 
-**A murder mystery on an Indian night train. You are the detective, and you can question everyone in your own language.**
+**A murder mystery on an Indian night train. Every passenger speaks a different language. You question them in yours, and your phone translates out loud with Sarvam AI.**
 
-Walk through the coach, search it, and question five passengers in Hindi, Gujarati, Tamil or eight other languages. Find the murderer before the train reaches the next station.
+Walk through the coach, search it, and question five passengers from five different states. Speak Hindi, Gujarati, Tamil or eight other languages. Find the murderer before the train reaches the next station.
 
-![Questioning a passenger in Hindi, with tappable questions and a microphone button](docs/questioning.jpg)
+![Questioning a passenger: they answer in their own language, and the detective's phone shows and speaks the translation](docs/questioning.jpg)
 
 ## The game
 
-1. **Look around.** You start in a sleeper coach that you can walk through, alone or with up to three friends.
+1. **Meet everybody.** The ticket examiner introduces the passengers one by one. Each says hello in the language of their own state, and your phone translates it aloud.
 2. **The lights go out.** For six minutes the train is dark. When the lights come back, a passenger is dead.
-3. **Investigate.** You have ten minutes until the next station. Search the body, the bags, the pantry and the fuse box. Question the five suspects by voice, by typing, or by tapping a question.
-4. **Follow the cards.** Every find becomes a clue card in your notebook. A card in the corner always suggests what to try next, and can walk you there.
+3. **Investigate.** You have ten minutes until the next station. A label floats over everything you can use: tap it, and you walk there. Question the five suspects by voice, by typing, or by tapping a question.
+4. **Open the clues.** Every find becomes a clue card. Open it any time, turn the object round, read what it tells you, and ask the people it points to. A card at the top always suggests what to try next, and can take you there.
 5. **Accuse somebody.** You get one try. Then the case file shows who did it and how the clues prove it.
+
+On a phone the game plays sideways, with the person on one side and your translator on the other. Every button is in the player's language.
+
+![Anju from Kerala introduces herself in Malayalam, and the phone translates](docs/introduction.jpg)
 
 Friends share one notebook. Each of them can speak a different language, and everyone hears the others in their own.
 
-![The sleeper coach, with a passenger on a lower berth](docs/coach.jpg)
+![The sleeper coach on a phone held sideways, with labels over the passengers](docs/coach.jpg)
+
+![A clue card: a brass pot that can be turned round, and what it tells you](docs/clue.jpg)
 
 ### A new case every ride that can always be solved
 
 - **The rules pick the facts.** For each ride the server chooses the murderer, an innocent person who also lies, two people who were together, the weapon and the trace on the body. Only the murderer fits every clue.
 - **Sarvam 105B writes the story around them:** who the victim was, who the suspects are, and why each of them had a reason. A story that breaks the rules is refused, and a ready-made one is used.
-- **Suspects stick to the case file.** Sarvam first works out what your question is about. The case file then gives the exact answer, and Sarvam says it in that person's own way and in your language. For anything else, they say honestly that they do not know. Asked if they are real, they say that they are AI characters.
+- **Suspects stick to the case file.** Sarvam first works out what your question is about. The case file then gives the exact answer, and Sarvam says it in that person's own way and language, then translates it into yours. For anything else, they say honestly that they do not know. Asked if they are real, they say that they are AI characters.
 
 Tests build 2,000 random cases and check that exactly one person fits, and follow the suggestion cards through 300 more to check that they always lead to the murderer.
 
 Built for the Sarvam Year-End Hackathon, Open Initiative track.
 
-> **Status: day 1.** Full rides played with real Sarvam answers in Hindi and Gujarati, on a laptop screen and at phone size. Next: several real people on real phones.
+> **Status: day 2.** A full case played with real Sarvam answers in Hindi, and shorter rides in Gujarati and English, at phone and laptop size. Voices start 1 to 2 seconds after a question. Not tried yet: real phones, and several real people together.
 
 ## Run it
 
@@ -54,14 +60,18 @@ You can play alone. Phones only allow the microphone on `https` pages, so deploy
 | Write a new story for each ride | Sarvam 105B Conversations |
 | Hear the detective | Saaras v4 speech to text |
 | Work out what a question is about | Sarvam 105B Conversations |
-| Give the suspect's answer in the detective's language | Sarvam 105B Conversations |
-| Speak it, in a woman's or a man's voice | Bulbul v4 Flash |
+| Give the answer in the suspect's language | Sarvam 105B Conversations |
+| Interpret both ways on the detective's phone | Sarvam 105B Conversations |
+| Speak the question, the answer and its translation, in a woman's or a man's voice | Bulbul v4 Flash |
 | Translate the clue cards, the suggestions and what friends say | Sarvam 105B Conversations |
+| Translate every button and message of the page, once (`npm run words`) | Sarvam 105B Conversations |
 | Take over if the interpreter fails | Mayura v1 |
 | Decide whether a message is safe to pass on, and check free answers by suspects | Sarvam Prism (Decisions API) |
 
 ```
-your question → Saaras → what is it about? (105B) → case file → 105B, in character → Bulbul → you
+your question → Saaras → phone translates it (105B) → Bulbul says it to them
+             → what is it about? (105B) → case file → answer in their language (105B) → Bulbul
+             → phone translates the answer (105B) → Bulbul says it to you
 ```
 
 **Why a chat model interprets.** Punchlines did not survive the translation API. "I texted my boss *I love you* and he replied *leave not approved*" came out as "he said no". Told to act as a live interpreter, Sarvam 105B Conversations kept the punchline in all three languages we tried it in, and usually answered in under 0.3 seconds.
@@ -86,6 +96,7 @@ The safety check and the translations run at the same time, but nothing is deliv
 - `public/app.js`: the screens: chat, notebook, clue cards and map
 - `public/scene/`: the 3D coach, the people and the countryside, with [three.js](https://threejs.org) and no build step
 - `public/sound.js`: the train sounds, made in the browser
+- `tools/words.js`: translates the buttons with Sarvam, into `public/words`
 
 ## Credits
 

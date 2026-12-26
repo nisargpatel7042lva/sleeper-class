@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
+import { LANGUAGES } from '../server/languages.js';
 import { answer, applyStory, clueCards, leads, plot, questionsFor, solution, topicsFor } from '../server/mystery.js';
 import { createMockSarvam, createSarvam } from '../server/sarvam.js';
+import { collect, holes } from '../tools/words.js';
 
 async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay } = {}) {
-  const app = createApp({ sarvam, timing: { dark: 20, ...timing }, maxPerDay });
+  const app = createApp({ sarvam, timing: { intro: 3000, dark: 20, ...timing }, maxPerDay });
   app.http.listen(0);
   await once(app.http, 'listening');
   t.after(() => { for (const c of app.wss.clients) c.terminate(); app.http.close(); });
@@ -48,8 +51,7 @@ async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay } = {
   }
   async function investigate(all) {
     all[0].send({ type: 'start' });
-    await Promise.all(all.map((p) => p.phase('brief')));
-    for (const p of all) p.send({ type: 'ready' });
+    for (const phase of ['intro', 'brief']) { await Promise.all(all.map((p) => p.phase(phase))); for (const p of all) p.send({ type: 'ready', phase }); }
     await Promise.all(all.map((p) => p.phase('hunt')));
   }
   const caseOf = (p) => app.rooms.get(p.code).case;
@@ -58,7 +60,7 @@ async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay } = {
 async function ask(p, to, topic) {
   const before = p.got.length;
   p.send({ type: 'ask', to, topic });
-  const line = await p.until(`an answer about ${topic}`, () => p.got.slice(before).find((m) => m.type === 'line' && m.from === to));
+  const line = await p.until(`an answer about ${topic}`, () => p.got.slice(before).find((m) => m.type === 'line' && m.from === to && m.text));
   await p.until('finished', () => p.got.slice(before).find((m) => m.type === 'sent'));
   return line.text;
 }
@@ -70,6 +72,9 @@ test('in 2000 random cases exactly one person fits, and every clue card is true'
     assert.equal(ids.length, 5);
     assert.equal(new Set(c.suspects.map((s) => s.name)).size, 5, 'nobody shares a name');
     assert.equal(new Set(c.suspects.map((s) => s.model)).size, 5);
+    assert.equal(new Set(c.suspects.map((s) => s.lang)).size, 5, 'everybody comes from another state');
+    assert.equal(new Set(c.suspects.map((s) => s.home)).size, 5);
+    for (const k of Object.values(cards)) { assert.ok(k.means); assert.deepEqual(k.about, ids.filter((x) => k.about.includes(x)), 'the order gives nothing away'); }
     assert.equal(new Set(c.suspects.map((s) => s.seat)).size, 5);
     assert.ok(c.suspects.every((s) => s.bay !== 2), 'nobody sits with the body');
     const cleared = new Set(Object.values(cards).flatMap((k) => k.proves?.clear ?? []));
@@ -135,7 +140,7 @@ test('one detective solves a ride, and never receives the answer early', async (
   assert.equal(a.state.result.caught, true);
   assert.equal(a.state.players[0].solved, 1);
   a.send({ type: 'start' });
-  await a.until('the next ride', () => a.state.round === 2 && a.state.phase === 'dark');
+  await a.until('the next ride', () => a.state.round === 2 && a.state.phase === 'intro');
   assert.deepEqual([a.state.clues.length, a.state.result], [0, null]);
 });
 
@@ -164,6 +169,36 @@ test('two detectives share clues, each in their own language', async (t) => {
   assert.equal((await b.message('Tamil line', (m) => m.type === 'line' && m.from === a.id)).text, '[ta] (1234 bytes of speech)');
 });
 
+test('every passenger speaks their own language, and the phone translates both ways', async (t) => {
+  const { crew, investigate, caseOf } = await station(t);
+  const [a] = await crew('en-IN');
+  a.send({ type: 'start' });
+  await a.phase('intro');
+  const c = caseOf(a);
+  for (const s of c.suspects) {
+    const tag = `[${s.lang.slice(0, 2)}]`;
+    const m = await a.message(`hello from ${s.name}`, (x) => x.type === 'hello' && x.id === s.id && x.text);
+    assert.ok(m.native.startsWith(tag) && m.native.includes(s.home) && m.text.startsWith('[en]'), m.native);
+    for (const part of ['native', 'phone']) await a.message(`${part} voice`, (x) => x.type === 'hello' && x.id === s.id && x.part === part);
+  }
+  await investigate([a]);
+  const s = c.suspects[0]; const tag = `[${s.lang.slice(0, 2)}]`;
+  a.got.length = 0;
+  await ask(a, s.id, 'where');
+  assert.ok((await a.message('the question on the phone', (m) => m.own && m.native)).native.startsWith(tag));
+  assert.ok((await a.message('the answer', (m) => m.type === 'line' && m.from === s.id && m.text)).native.startsWith(tag));
+  assert.deepEqual(a.got.filter((m) => m.type === 'audio' && ['ask', 'native'].includes(m.part)).map((m) => m.part), ['ask', 'native'], 'the question is heard before the answer');
+});
+
+test('nobody needs a translator for their own language', async (t) => {
+  const { crew, investigate, caseOf } = await station(t);
+  const [a] = await crew('ta-IN');
+  await investigate([a]);
+  const s = caseOf(a).suspects[0]; s.lang = 'ta-IN'; a.got.length = 0;
+  await ask(a, s.id, 'where');
+  assert.ok(a.got.every((m) => !m.native && m.part !== 'phone' && m.part !== 'ask'));
+});
+
 test('only a detective standing close by hears an answer', async (t) => {
   const { crew, investigate } = await station(t);
   const [a, b, c] = await crew('en-IN', 'hi-IN', 'ta-IN');
@@ -171,7 +206,7 @@ test('only a detective standing close by hears an answer', async (t) => {
   a.send({ type: 'move', x: 0, z: 0.5, r: 0 }); b.send({ type: 'move', x: 1, z: 0.5, r: 0 }); c.send({ type: 'move', x: -8, z: 0.5, r: 0 });
   await c.message('b walked', (m) => m.type === 'pos' && m.id === b.id); await a.message('c walked', (m) => m.type === 'pos' && m.id === c.id);
   await ask(a, 's1', 'victim');
-  assert.ok((await b.message('overheard', (m) => m.type === 'line' && m.from === 's1')).text.startsWith('[hi]'));
+  assert.ok((await b.message('overheard', (m) => m.type === 'line' && m.from === 's1' && m.text)).text.startsWith('[hi]'));
   assert.ok(!c.got.some((m) => m.type === 'line' && m.from === 's1'));
 });
 
@@ -230,7 +265,7 @@ test('a listener still sees the words when their voice or translation fails', as
 });
 
 test('the train always arrives, even if nobody does anything', async (t) => {
-  const { crew } = await station(t, { timing: { brief: 40, hunt: 80, accuse: 40 } });
+  const { crew } = await station(t, { timing: { intro: 40, brief: 40, hunt: 80, accuse: 40 } });
   const [a] = await crew('en-IN');
   a.send({ type: 'start' });
   await a.phase('reveal');
@@ -339,4 +374,14 @@ test('the page and every script it needs are served, and nothing else', async (t
   const tag = (await fetch(`${base}/app.js`)).headers.get('etag');
   assert.equal((await fetch(`${base}/app.js`, { headers: { 'If-None-Match': tag } })).status, 304);
   for (const path of ['/.env', '/server/app.js', '/vendor/three.cjs', '/scene/..%2f..%2f.env']) assert.equal((await fetch(base + path)).status, 404, path);
+});
+test('every button and message has words in all ten languages', async () => {
+  const texts = await collect();
+  assert.ok(texts.length > 150, String(texts.length));
+  for (const lang of Object.keys(LANGUAGES)) {
+    if (lang === 'en-IN') continue;
+    const words = JSON.parse(await readFile(new URL(`../public/words/${lang}.json`, import.meta.url), 'utf8'));
+    for (const text of texts) assert.equal(holes(words[text] ?? 'missing'), holes(text), `${lang}: ${text}`);
+    assert.deepEqual(texts.filter((s) => !words[s]), [], lang);
+  }
 });
