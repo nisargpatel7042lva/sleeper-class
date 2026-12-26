@@ -25,7 +25,6 @@
 <symbol id="i-footprints" viewBox="0 0 24 24"> <path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0" /> <path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0" /> <path d="M16 17h4" /> <path d="M4 13h4" /> </symbol>
 <symbol id="i-message-circle" viewBox="0 0 24 24"> <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719" /> </symbol>
 <symbol id="i-search" viewBox="0 0 24 24"> <path d="m21 21-4.34-4.34" /> <circle cx="11" cy="11" r="8" /> </symbol>
-<symbol id="i-user-plus" viewBox="0 0 24 24"> <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /> <circle cx="9" cy="7" r="4" /> <line x1="19" x2="19" y1="8" y2="14" /> <line x1="22" x2="16" y1="11" y2="11" /> </symbol>
 <symbol id="i-lightbulb" viewBox="0 0 24 24"> <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /> <path d="M9 18h6" /> <path d="M10 22h4" /> </symbol>
 <symbol id="i-check" viewBox="0 0 24 24"> <path d="M20 6 9 17l-5-5" /> </symbol>
 <symbol id="i-circle-help" viewBox="0 0 24 24"> <circle cx="12" cy="12" r="10" /> <path d="M9 9.5a3 2.5 0 0 1 6 0c0 2-2 2-3 3.5" /> <path d="M12 17h.01" /> </symbol>
@@ -75,7 +74,6 @@
         <label class="choice"><input type="radio" name="voice" value="female" checked><span data-t="Woman">Woman</span></label>
         <label class="choice"><input type="radio" name="voice" value="male"><span data-t="Man">Man</span></label>
       </fieldset>
-      <label><span data-t="A friend’s ride code">A friend’s ride code</span> <input id="code" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="Leave empty to ride alone" data-t-label="Leave empty to ride alone"></label>
       <p id="joinProblem" class="problem" role="alert" hidden></p>
       <button class="primary" id="joinButton" data-t="Board the train">Board the train</button>
       <p class="fine" data-t="The passengers are played by AI. Your speech goes to Sarvam AI to be understood and translated. This game does not save it.">The passengers are played by AI. Your speech goes to Sarvam AI to be understood and translated. This game does not save it.</p>
@@ -93,7 +91,6 @@
         <button id="openClues" class="tool paper" type="button" data-t-label="Clue cards" hidden><svg><use href="#i-search"/></svg><span data-t="Clue cards">Clue cards</span><em id="bookCount" hidden></em></button>
         <button id="more" class="tool icon" type="button" data-t-label="More"><svg><use href="#i-ellipsis"/></svg></button>
         <div id="menu" class="menu">
-          <button id="invite" class="tool" type="button" data-t-label="Invite a friend"><svg><use href="#i-user-plus"/></svg><span data-t="Invite a friend">Invite a friend</span><b id="rideCode"></b></button>
           <button id="mute" class="tool" type="button"></button>
           <button id="leave" class="tool" type="button" data-t-label="Leave the train"><svg><use href="#i-log-out"/></svg><span data-t="Leave the train">Leave the train</span></button>
         </div>
@@ -102,8 +99,6 @@
 
     <div id="marks" class="marks-layer"></div>
     <section id="lead" class="leadcard" aria-live="polite" hidden></section>
-    <ul id="crew" class="crew" aria-label="Detectives"></ul>
-    
     <div id="toasts" class="toasts" aria-live="polite"></div>
     <div id="speech" class="speech" aria-live="polite"></div>
 
@@ -115,7 +110,6 @@
         <div id="plan" class="plan" role="group" data-t-label="Walk to a part of the coach"></div>
         <button id="goOn" class="arrow" type="button" data-t-label="Walk towards the front"><svg><use href="#i-chevron-right"/></svg></button>
       </div>
-      <button id="talk" class="talk" type="button"><svg><use href="#i-mic"/></svg><span></span></button>
     </footer>
     <p id="status" class="status" role="status"></p>
 

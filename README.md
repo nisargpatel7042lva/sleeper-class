@@ -16,11 +16,9 @@ Walk through the coach, search it, and question five passengers from five differ
 
 On a phone the game plays sideways, with the person on one side and your translator on the other. Every button is in the player's language.
 
-**Everybody is heard in their own language first.** Passengers speak the language of their state, and friends hear your real voice. The Live translation switch adds the translation, written and spoken, and also translates what was just said. You can speak any of the 11 languages at any time: Saaras recognises it, whatever language you picked for the screen.
+**Everybody is heard in their own language first.** Passengers speak the language of their state. The Live translation switch adds the translation, written and spoken, and also translates what was just said. You can speak any of the 11 languages at any time: Saaras recognises it, whatever language you picked for the screen.
 
 ![Tapan from West Bengal introduces himself in Bengali, with Live translation on](docs/introduction.jpg)
-
-Friends share one notebook. Each of them can speak a different language, and everyone hears the others in their own.
 
 ![The sleeper coach on a phone held sideways, with labels over the passengers](docs/coach.jpg)
 
@@ -36,7 +34,7 @@ Tests build 2,000 random cases and check that exactly one person fits, and follo
 
 Built for the Sarvam Year-End Hackathon, Open Initiative track.
 
-> **Status: day 2.** A full case played with real Sarvam answers in Hindi, and shorter rides in Gujarati and English, at phone and laptop size. Voices start 1 to 2 seconds after a question. Not tried yet: real phones, and several real people together.
+> **Status: day 2.** A full case played with real Sarvam answers in Hindi, and shorter rides in Gujarati and English, at phone and laptop size. Voices start 1 to 2 seconds after a question. Not tried yet: real phones.
 
 ## Run it
 
@@ -51,7 +49,7 @@ npm run check           # tries each Sarvam API once
 npm start               # http://localhost:3000
 ```
 
-You can play alone. Phones only allow the microphone on `https` pages, so deploy it to play on phones.
+Phones only allow the microphone on `https` pages, so deploy it to play on phones.
 
 `npm run mock` runs the game without a key (no real translation or voice), and `npm test` runs the tests.
 
@@ -65,7 +63,7 @@ You can play alone. Phones only allow the microphone on `https` pages, so deploy
 | Give the answer in the suspect's language | Sarvam 105B Conversations |
 | Interpret both ways on the detective's phone | Sarvam 105B Conversations |
 | Speak the question, the answer and its translation, in a woman's or a man's voice | Bulbul v4 Flash |
-| Translate the clue cards, the suggestions and what friends say | Sarvam 105B Conversations |
+| Translate the clue cards and the suggestions | Sarvam 105B Conversations |
 | Translate every button and message of the page, once (`npm run words`) | Sarvam 105B Conversations |
 | Take over if the interpreter fails | Mayura v1 |
 | Decide whether a message is safe to pass on, and check free answers by suspects | Sarvam Prism (Decisions API) |
@@ -78,7 +76,7 @@ your question → Saaras recognises the language → with Live translation on, t
 
 **Why a chat model interprets.** Punchlines did not survive the translation API. "I texted my boss *I love you* and he replied *leave not approved*" came out as "he said no". Told to act as a live interpreter, Sarvam 105B Conversations kept the punchline in all three languages we tried it in, and usually answered in under 0.3 seconds.
 
-**Why the safety check asks five questions.** One combined question let requests for phone numbers through. Prism now scores contact details, sexual content, threats, swearing and hate separately, each with its own limit, so friends can still call each other *buddhu*. On 25 lines we had not tuned it on, it got 24 right and missed one Tamil swear word. We later rewrote the threat question so that players can accuse each other of murder: "you killed him, admit it" passes and "I will find you and kill you" is blocked. It still misses veiled threats such as "I know where you live".
+**Why the safety check asks five questions.** One combined question let requests for phone numbers through. Prism now scores contact details, sexual content, threats, swearing and hate separately, each with its own limit. On 25 lines we had not tuned it on, it got 24 right and missed one Tamil swear word. We later rewrote the threat question so that players can accuse each other of murder: "you killed him, admit it" passes and "I will find you and kill you" is blocked. It still misses veiled threats such as "I know where you live".
 
 The safety check and the translations run at the same time, but nothing is delivered until the check passes. If the check fails to run, the message is not sent.
 
