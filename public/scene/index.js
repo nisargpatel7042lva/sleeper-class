@@ -1,4 +1,5 @@
 // The view through the detective's eyes: walking, looking around, and picking people and things.
+import { SCENES, clues } from './scenes.js';
 import { THREE, clamp, ease, isPhone, mix, smooth, v } from './kit.js';
 import { World, TIMES } from './world.js';
 import { Coach, FLOOR, PLACES, TUBES, bayX, placeAt, seatOf } from './coach.js';
@@ -11,13 +12,6 @@ export { PLACES, placeAt };
 const EYES = 1.56; const SPEED = 1.75;
 const inside = (x, z) => FLOOR.some(([x0, x1, z0, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
 const wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
-// Where to stand to look at each thing, and the point to look at.
-const VIEWS = {
-  body: { x: bayX(2), z: -0.35, at: v(bayX(2) - 0.75, 0.6, -0.85) }, diary: { x: bayX(2) + 0.02, z: -0.78, at: v(bayX(2) + 0.03, 0.76, -1.37) },
-  luggage: { x: bayX(1), z: 0.42, at: v(bayX(1) + 0.05, 0.45, 1.3) }, bin: { x: 5.2, z: 0.55, at: v(5.25, 0.32, 0) }, register: { x: 4.6, z: 0.16, at: v(4.62, 0.92, -0.42) },
-  fuse: { x: 7.0, z: -0.85, at: v(7.65, 1.2, -0.95) }, secretdoor: { x: -8.4, z: 0.1, at: v(-8.45, 0.05, -0.72) }, secretbasin: { x: -6.3, z: 0.5, at: v(-6.28, 0.1, 1.2) },
-};
-
 // Where to stand in each part of the coach, and which way to face, so that everything there is in front of you.
 const STOPS = {
   back: { x: -8.35, z: 0.8, at: v(-8.4, 0.75, -1) }, wash: { x: -6.6, z: 0.36, at: v(-6.5, 0.8, 1.5) }, pantry: { x: 4.6, z: 0.6, at: v(4.65, 0.85, -0.8) }, front: { x: 6.1, z: 1.0, at: v(6.95, 1.05, -0.95) },
@@ -108,15 +102,16 @@ export class Stage {
   // Everybody and everything has a generous invisible target, so that it is easy to tap on a phone.
   // `top` is where its label floats.
   targets() {
-    if (!this.spotted?.list.length || this.spotted.key !== this.coach.dressed) {
+    const ready = `${this.coach.dressed}|${Object.values(this.coach.things).flat().length}`;
+    if (this.spotted?.key !== ready) {
       const list = [];
       for (const [id, group] of Object.entries(this.coach.things)) for (const [i, o] of group.entries()) { const box = new THREE.Box3().setFromObject(o); const c = box.getCenter(v(0, 0, 0)); list.push({ id, c, r: Math.max(0.17, box.getSize(v(0, 0, 0)).length() * 0.45), top: i ? null : v(c.x, box.max.y + 0.13, c.z) }); }
-      this.spotted = { key: this.coach.dressed, list };
+      this.spotted = { key: ready, list };
     }
     const list = [...this.spotted.list];
     for (const p of this.people.values()) if (p.loaded && !p.player && p.root.visible && p.id !== 'victim') {
-      const dead = p.pose === 'dead'; const head = p.headAt(v(0, 0, 0));
-      list.push(dead ? { id: p.id, c: v(p.root.position.x, 0.62, -0.8), r: 0.62, top: v(p.root.position.x, 0.98, -0.72) } : { id: p.id, c: v(head.x, head.y - 0.32, head.z), r: 0.42, top: v(head.x, head.y + 0.25, head.z) });
+      const chest = p.pose === 'dead' && this.chest(); const head = p.headAt(v(0, 0, 0));
+      list.push(chest ? { id: p.id, c: chest, r: 0.62, top: v(chest.x, chest.y + 0.36, chest.z) } : { id: p.id, c: v(head.x, head.y - 0.32, head.z), r: 0.42, top: v(head.x, head.y + 0.25, head.z) });
     }
     return list;
   }
@@ -153,9 +148,11 @@ export class Stage {
 
   // ---- walking by itself ----
 
+  // The middle of the body, wherever it lies. The feet are at its origin.
+  chest() { const { position: p, rotation: r } = this.people.get('body').root; return v(p.x - Math.sin(r.y) * 0.95, p.y + 0.06, p.z - Math.cos(r.y) * 0.95); }
+
   viewOf(id) {
-    if (id === 'secret') return VIEWS[`secret${this.spot}`];
-    if (VIEWS[id]) return VIEWS[id];
+    const clue = this.clues?.[id]; if (clue) return { x: clue.view[0], z: clue.view[1], at: clue.look ? v(...clue.look) : this.chest() };
     const p = this.people.get(id); if (!p) { const s = PLACES.find((x) => x.id === id); return s && { x: s.x, z: s.z }; }
     const { x, z } = p.root.position; const at = p.headAt(v(0, 0, 0));
     if (p.pose === 'sit') { const side = Math.sign(Math.sin(p.root.rotation.y)); return { x: x + side * 1.08, z: z + 0.42, at, person: p }; }
@@ -164,7 +161,7 @@ export class Stage {
 
   // Walks to a part of the coach and turns to what is there.
   // A phone held upright shows too little to see a whole compartment, so it faces `first`, what matters most there.
-  visit(id, first) { const s = STOPS[id]; const at = innerWidth < innerHeight && first && this.viewOf(first)?.at; this.leaveFocus(); this.walkTo(s.x, s.z, { at: at || s.at }); }
+  visit(id, first) { const s = this.playing && this.story?.at === id && this.story.stop ? { ...this.story.stop, at: this.story.stop.look ? v(...this.story.stop.look) : this.chest() } : STOPS[id]; const at = innerWidth < innerHeight && first && this.viewOf(first)?.at; this.leaveFocus(); this.walkTo(s.x, s.z, { at: at || s.at }); }
   turnBack() { if (this.still || this.focus) return; this.route = null; this.aim = { r: wrap(this.me.r + Math.PI), pitch: -0.06 }; }
 
   goTo(id, use) { const view = this.viewOf(id); if (!view) return; this.leaveFocus(); this.walkTo(view.x, view.z, { id, use, at: view.at }); }
@@ -220,7 +217,7 @@ export class Stage {
         person = new Person(room, { id: 'photo', model: name, gender: /Female/.test(name) ? 'female' : 'male' }); await person.ready; person.blink = 5; person.update(0.02); person.root.updateMatrixWorld(true);
         const head = person.headAt(new THREE.Vector3()); cam.position.set(head.x + 0.16, head.y + 0.02, head.z + 1.28); cam.lookAt(head.x, head.y - 0.045, head.z);
       } else {
-        subject = await this.coach.place(name, 0, 0, 0, { size: 1, only: { vintage_suitcase: /_01_/, bananas: /bunch/, binder_notebook: /^binder_notebook$/ }[name], tilt: ['clipboard', 'binder_notebook', 'cassette_player', 'vintage_pocket_watch'].includes(name) ? (name === 'clipboard' || name === 'binder_notebook' ? 0.9 : 0) : 0, turn: 0.5 });
+        subject = await this.coach.place(name, 0, 0, 0, { size: 1, only: { vintage_suitcase: /_01_/, bananas: /bunch/, binder_notebook: /^binder_notebook$/ }[name], tilt: /^(clipboard|binder_notebook|made_(letter|telegram|fines|list|wire))$/.test(name) ? 0.9 : 0, turn: 0.5 });
         room.add(subject); const c = new THREE.Box3().setFromObject(subject).getCenter(new THREE.Vector3()); cam.position.set(c.x, c.y + 0.75, c.z + 2.75); cam.lookAt(c);
         if (kind === 'spin') { round = new THREE.Group(); round.position.copy(c); room.add(round, front.target, back.target); round.attach(cam); for (const l of [front, back]) { round.attach(l); round.attach(l.target); } }
       }
@@ -256,14 +253,14 @@ export class Stage {
     if (this.still) { this.route = null; this.keys.clear(); }
     if (phase === 'dark') Object.assign(this.me, { x: bayX(3) - 0.2, z: 0.6, r: -Math.PI / 2, pitch: -0.05 }), this.aim = null;
     if (['dark', 'brief', 'hunt', 'accuse'].includes(phase) && this.world.station.visible) { this.world.station.visible = false; this.world.speed = this.speed; this.world.settle(); }
-    if (phase === 'brief') { Object.assign(this.me, { x: bayX(2) + 0.12, z: 0.62, r: Math.PI + 0.42, pitch: -0.3 }); this.aim = null; }
+    if (phase === 'brief') { const { x, z, r, pitch, to } = this.story.first; Object.assign(this.me, { x, z, r, pitch }); this.aim = null; if (to) { this.lookAt(v(...to)); Object.assign(this.me, this.aim); this.aim = null; } }
     if (phase === 'hunt') { this.aim = { r: this.me.r, pitch: -0.12 }; }
   }
 
   // Puts everybody in place. Called on every update from the server.
   sync(state) {
     if (this.idling) { this.idling = false; this.still = false; for (const p of this.people.values()) p.remove(); this.people.clear(); this.phase = null; }
-    this.spot = state.secret.spot; this.coach.dress(state);
+    this.story = SCENES[state.scene.story]; this.clues = clues(state); this.playing = ['brief', 'hunt', 'accuse'].includes(state.phase); this.coach.dress(state);
     const cast = `${state.round}|${state.victim.model}|${state.suspects.map((s) => s.id + s.model + s.seat)}`;
     if (cast !== this.cast) {
       this.cast = cast;
@@ -272,13 +269,13 @@ export class Stage {
         const seat = seatOf(s.seat); const p = new Person(this.scene, { id: s.id, model: s.model, gender: s.gender, pose: 'sit' });
         p.root.position.set(seat.x, 0, seat.z); p.root.rotation.y = seat.r; this.people.set(s.id, p);
       }
-      const t = new Person(this.scene, { id: 'tte', model: state.tte.model, gender: 'male' }); t.root.position.set(6.25, 0, -0.72); t.root.rotation.y = 0.5; t.idle = 'idle_look_around'; this.people.set('tte', t);
+      const t = new Person(this.scene, { id: 'tte', model: state.tte.model, gender: 'male' }); t.root.position.set(6.5, 0, -1.08); t.root.rotation.y = 0.2; t.idle = 'idle_look_around'; this.people.set('tte', t);
       const d = new Person(this.scene, { id: 'body', model: state.victim.model, gender: /Female/.test(state.victim.model) ? 'female' : 'male', pose: 'dead' });
-      d.root.position.set(bayX(2) - 0.83, 0.58, 0.2); this.people.set('body', d);
+      const lies = this.story.body; d.root.position.set(lies.x, lies.y, lies.z); d.root.rotation.y = lies.turn; this.people.set('body', d);
       // Until the lights go out, the victim is sitting there alive.
       const seat = seatOf('2a'); const a = new Person(this.scene, { id: 'victim', model: state.victim.model, gender: d.gender, pose: 'sit' }); a.root.position.set(seat.x, 0, seat.z); a.root.rotation.y = seat.r; this.people.set('victim', a); d.ready.then(() => { if (!d.gone) this.coach.cover(d); });
     }
-    const body = this.people.get('body'); if (body) body.root.visible = ['brief', 'hunt', 'accuse'].includes(state.phase); if (body && this.coach.sheet) this.coach.sheet.visible = body.root.visible;
+    const body = this.people.get('body'); if (body) body.root.visible = this.playing; if (body && this.coach.sheet) this.coach.sheet.visible = body.root.visible;
     this.alive = ['lobby', 'intro'].includes(state.phase);
     for (const p of state.players) if (p.id !== state.you) {
       let q = this.people.get(p.id);

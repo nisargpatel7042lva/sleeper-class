@@ -1,10 +1,12 @@
 // The coach. x runs along the train: the back door is at -x, the ticket examiner and the fuse box at +x.
 // Windows of the four compartments are at -z, the side berths at +z, the aisle in between.
 import { THREE, Builder, isPhone, model, picture, surface, v } from './kit.js';
+import { made } from './made.js';
+import { SCENES, SPOTS, bayX, clues } from './scenes.js';
+export { bayX };
 
 export const HALF = 1.6; // half the width of the coach
 export const BACK = -9.2; export const FRONT = 7.8;
-export const bayX = (n) => -4.65 + (n - 1) * 2.3;
 const WASH = [-7.4, -5.8]; const PANTRY = [3.4, 5.6];
 
 // Where a detective can walk: [x from, x to, z from, z to]
@@ -32,7 +34,8 @@ const sign = (w, h, draw) => { const m = new THREE.MeshStandardMaterial({ map: p
 export class Coach {
   constructor(scene) {
     this.root = new THREE.Group(); scene.add(this.root);
-    this.things = {}; // what can be looked at: id -> group
+    this.things = {}; // what can be looked at in this ride: id -> [group]
+    this.named = {}; // what always stands in the coach and can become a clue
     const m = this.materials = {
       wall: surface('blue_metal_plate', { photo: false, color: '#c3c9b4', rough: 1.15, metal: 0.05, bump: 0.7 }),
       low: surface('blue_metal_plate', { photo: false, color: '#5f8178', rough: 1.1, metal: 0.05, bump: 0.7 }),
@@ -241,19 +244,20 @@ export class Coach {
     const page = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.235), sign(340, 470, (c) => {
       c.fillStyle = '#f3eedd'; c.fillRect(0, 0, 340, 470); c.fillStyle = '#7c1a13'; c.font = '700 30px system-ui'; c.textAlign = 'center'; c.fillText('PANTRY REGISTER', 170, 48); c.strokeStyle = '#a9a18a'; c.lineWidth = 1.5;
       for (let i = 0; i < 12; i++) { c.beginPath(); c.moveTo(22, 84 + i * 30); c.lineTo(318, 84 + i * 30); c.stroke(); c.fillStyle = '#2a3c66'; c.globalAlpha = 0.75; for (let x = 30; x < 280 - (i * 53) % 90; x += 14) c.fillRect(x, 96 + i * 30 + (x * 7 + i * 5) % 5, 9, 3); c.globalAlpha = 1; } }));
-    page.rotation.set(-Math.PI / 2, 0, 0.25); page.position.set(4.63, 0.9165, -0.4); this.root.add(page);
+    page.rotation.set(-Math.PI / 2, 0, 0.25); page.position.set(4.63, 0.9165, -0.4); this.root.add(page); this.named.page = page;
   }
 
   // Lays the sheet over the body: finds how high the body is at every point, then smooths it like cloth.
+  // Everything is measured from the body's feet, so that it can lie anywhere and point anywhere.
   cover(body) {
     this.sheet?.geometry.dispose(); this.sheet?.removeFromParent();
-    const [w, d, nx, nz] = [0.66, 1.34, 36, 72]; const x0 = bayX(2) - 0.83 - w / 2; const z0 = -1.06; const row = nx + 1;
-    let h = new Float32Array(row * (nz + 1)).fill(0.485); 
-    body.root.updateMatrixWorld(true);
+    const [w, d, nx, nz] = [0.66, 1.34, 36, 72]; const x0 = -w / 2; const z0 = -1.26; const row = nx + 1; const bed = -0.095;
+    let h = new Float32Array(row * (nz + 1)).fill(bed);
+    body.root.updateMatrixWorld(true); const home = body.root.matrixWorld.clone().invert();
     const put = (x, y, z) => { const k = Math.round((x - x0) / w * nx); const j = Math.round((z - z0) / d * nz); if (k >= 0 && k <= nx && j >= 0 && j <= nz) h[j * row + k] = Math.max(h[j * row + k], y); };
     body.body.traverse((o) => {
-      if (!o.isMesh) return; const { index, attributes } = o.geometry; const at = [];
-      for (let i = 0; i < attributes.position.count; i++) at.push(o.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(o.matrixWorld));
+      if (!o.isMesh) return; const { index, attributes } = o.geometry; const at = []; const to = home.clone().multiply(o.matrixWorld);
+      for (let i = 0; i < attributes.position.count; i++) at.push(o.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(to));
       const n = index ? index.count : at.length; const get = (i) => at[index ? index.getX(i) : i];
       for (let i = 0; i < n; i += 3) { // points spread over every triangle
         const [a, b, c] = [get(i), get(i + 1), get(i + 2)]; const parts = Math.min(12, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / 0.012));
@@ -264,13 +268,13 @@ export class Coach {
     const g = new THREE.PlaneGeometry(w, d, nx, nz).rotateX(-Math.PI / 2); const at = g.attributes.position;
     for (let i = 0; i < at.count; i++) at.setXYZ(i, at.getX(i) + x0 + w / 2, h[i] + 0.016 + Math.sin(at.getX(i) * 55 + Math.sin(at.getZ(i) * 8) * 2.6) * 0.004, at.getZ(i) + z0 + d / 2);
     g.computeVertexNormals();
-    this.sheet = new THREE.Mesh(g, this.materials.sheet); this.sheet.castShadow = this.sheet.receiveShadow = true; this.sheet.visible = body.root.visible; this.root.add(this.sheet);
+    this.sheet = new THREE.Mesh(g, this.materials.sheet); this.sheet.castShadow = this.sheet.receiveShadow = true; this.sheet.visible = body.root.visible;
+    this.sheet.position.copy(body.root.position); this.sheet.rotation.copy(body.root.rotation); this.root.add(this.sheet);
   }
 
   // Ready-made objects from Poly Haven
-  async place(name, x, y, z, { size, turn = 0, tilt = 0, only, thing, live, squash } = {}) {
-    const { scene } = await model(`props/${name}`);
-    const o = scene.clone(true);
+  async place(name, x, y, z, { size, turn = 0, tilt = 0, only = { bananas: /bunch/, binder_notebook: /^binder_notebook$/, vintage_suitcase: /_01_/ }[name], key, squash } = {}) {
+    const o = made[name] ? made[name]() : (await model(`props/${name}`)).scene.clone(true);
     if (only) for (const c of [...o.children]) if (!only.test(c.name)) c.removeFromParent();
     // Kits lay their pieces out side by side; bring them to one point and rest them on the surface.
     const holder = new THREE.Group(); holder.add(o);
@@ -280,10 +284,9 @@ export class Coach {
     b = new THREE.Box3().setFromObject(o); const mid = b.getCenter(new THREE.Vector3());
     o.position.sub(new THREE.Vector3(mid.x, b.min.y, mid.z));
     holder.position.set(x, y, z); holder.rotation.y = turn; if (squash) holder.scale.y = squash;
-    holder.traverse((c) => { if (c.isMesh) { c.castShadow = !isPhone || Boolean(thing); c.receiveShadow = true; } });
+    holder.traverse((c) => { if (c.isMesh) { c.castShadow = !isPhone || Boolean(key); c.receiveShadow = true; } });
     this.root.add(holder);
-    if (thing) (this.things[thing] ??= []).push(holder);
-    if (live) this[live] = holder;
+    if (key) this.named[key] = holder;
     return holder;
   }
 
@@ -292,37 +295,61 @@ export class Coach {
     const [b1, b2, b3, b4] = [1, 2, 3, 4].map(bayX);
     return Promise.all([
       // Compartment 1 side seats: the pile of bags to search
-      p('vintage_suitcase', b1 - 0.75, 0.47, 1.3, { only: /_01_/, turn: 1.45, thing: 'luggage' }), p('vintage_suitcase', b1 + 0.7, 0.47, 1.32, { only: /_02_/, turn: 1.7, thing: 'luggage' }),
-      p('vintage_suitcase', b1 + 0.02, 0, 1.3, { only: /_02_/, turn: 0.1, thing: 'luggage' }), p('cardboard_box_01', b1 - 0.8, 1.72, 1.3, { size: 0.36, turn: 0.4 }),
+      p('vintage_suitcase', b1 - 0.75, 0.47, 1.3, { only: /_01_/, turn: 1.45, key: 'bag1' }), p('vintage_suitcase', b1 + 0.7, 0.47, 1.32, { only: /_02_/, turn: 1.7, key: 'bag2' }),
+      p('vintage_suitcase', b1 + 0.02, 0, 1.3, { only: /_02_/, turn: 0.1, key: 'bag3' }), p('cardboard_box_01', b1 - 0.8, 1.72, 1.3, { size: 0.36, turn: 0.4 }),
       p('wicker_basket_01', b1 + 0.8, 0, -1.2, { size: 0.42, turn: 1.4 }), p('throw_pillows_01', b1 - 0.85, 1.72, -1.2, { only: /pillow01/, size: 0.42, tilt: -1.3 }),
-      // Compartment 2: the scene of the crime
-      p('binder_notebook', b2 + 0.03, 0.75, -1.37, { only: /^binder_notebook$/, size: 0.27, turn: 0.35, thing: 'diary' }), p('plastic_thermos', b2 + 0.16, 0.75, -1.5, { size: 0.24 }),
+      // Compartment 2: the victim's place
+      p('plastic_thermos', b2 + 0.16, 0.75, -1.5, { size: 0.24, key: 'flask' }),
       p('round_spectacles', b2 - 0.16, 0.75, -1.33, { size: 0.13, turn: 0.6 }), p('vintage_suitcase', b2 + 0.8, 0, -0.55, { only: /_01_/, turn: 1.57 }),
       p('throw_pillows_01', b2 - 0.83, 0.455, -1.4, { only: /pillow02/, size: 0.44, tilt: -1.32, squash: 0.62 }),
       // The other compartments
-      p('bananas', b3 - 0.05, 0.75, -1.42, { only: /bunch/, size: 0.24 }), p('cardboard_box_01', b3 + 0.85, 1.72, -1.2, { size: 0.42 }), p('boombox', b3 - 0.75, 0.47, 1.32, { size: 0.42, turn: 1.4 }),
+      p('bananas', b3 - 0.05, 0.75, -1.42, { only: /bunch/, size: 0.24 }), p('cardboard_box_01', b3 + 0.85, 1.72, -1.2, { size: 0.42 }), p('boombox', b3 - 0.75, 0.47, 1.32, { size: 0.42, turn: 1.4, key: 'recorder' }),
       p('trashbag', b3 + 0.82, 0, -0.9, { size: 0.36 }), p('plastic_thermos', b4 + 0.05, 0.75, -1.45, { size: 0.24, turn: 2 }), p('vintage_suitcase', b4 - 0.85, 1.72, -0.7, { only: /_02_/, turn: 1.57 }),
-      p('wicker_basket_01', b4 + 0.75, 0.47, 1.3, { size: 0.4, turn: 0.2 }), p('throw_pillows_01', b4 + 0.85, 1.72, -1.2, { only: /pillow01/, size: 0.42, tilt: -1.35, turn: 2 }), p('plastic_crate_01', b4 - 0.8, 0, 1.3, { size: 0.36 }),
+      p('wicker_basket_01', b4 + 0.75, 0.47, 1.3, { size: 0.4, turn: 0.2 }), p('throw_pillows_01', b4 + 0.85, 1.72, -1.2, { only: /pillow01/, size: 0.42, tilt: -1.35, turn: 2 }), p('plastic_crate_01', b4 - 0.8, 0, 1.3, { size: 0.36, key: 'crate4' }),
       // The pantry
-      p('clipboard', 4.62, 0.9, -0.42, { size: 0.31, turn: 0.25, tilt: 0, thing: 'register' }), p('metal_trash_can', 5.25, 0, 0.0, { only: /^metal_trash_can(_handle_left|_handle_right)?$/, size: 0.5, thing: 'bin' }),
-      p('tea_set_01', 4.05, 0.9, -0.45, { only: /teapot/, size: 0.2 }), p('tea_set_01', 4.28, 0.9, -0.36, { only: /cup_small_01/, size: 0.1 }), p('tea_set_01', 4.95, 0.9, -0.32, { only: /cup_small_01/, size: 0.1, turn: 2 }), p('metal_jug', 5.2, 0.88, -1.38, { size: 0.36 }), p('plastic_crate_01', 3.75, 0, 0.0, { size: 0.36, turn: 0.1 }),
+      p('clipboard', 4.62, 0.9, -0.42, { size: 0.31, turn: 0.25, tilt: 0, key: 'clipboard' }), p('metal_trash_can', 5.25, 0, 0.0, { only: /^metal_trash_can(_handle_left|_handle_right)?$/, size: 0.5, key: 'dustbin' }),
+      p('tea_set_01', 4.05, 0.9, -0.45, { only: /teapot/, size: 0.2 }), p('tea_set_01', 4.28, 0.9, -0.36, { only: /cup_small_01/, size: 0.1 }), p('tea_set_01', 4.95, 0.9, -0.32, { only: /cup_small_01/, size: 0.1, turn: 2 }), p('metal_jug', 5.2, 0.88, -1.38, { size: 0.36 }), p('plastic_crate_01', 3.75, 0, 0.0, { size: 0.36, turn: 0.1, key: 'crate' }),
       // The front of the coach
-      p('vintage_flashlight', FRONT - 0.2, 0.81, -0.9, { size: 0.26, turn: -1.9, thing: 'fuse' }), p('cardboard_box_01', 7.4, 0, 1.25, { size: 0.45, turn: 0.3 }), p('medical_box', 5.95, 0, 1.3, { size: 0.4, turn: 0.2 }),
-      p('trashbag', -9.0, 0, 1.35, { size: 0.42 }), p('metal_jug', -7.62, 0, 1.38, { size: 0.44 }),
+      p('vintage_flashlight', FRONT - 0.2, 0.81, -0.9, { size: 0.26, turn: -1.9, key: 'torch' }), p('cardboard_box_01', 7.4, 0, 1.25, { size: 0.45, turn: 0.3, key: 'lost' }), p('medical_box', 5.95, 0, 1.3, { size: 0.4, turn: 0.2, key: 'medicine' }),
+      p('trashbag', -9.0, 0, 1.35, { size: 0.42, key: 'rubbish' }), p('metal_jug', -7.62, 0, 1.38, { size: 0.44, key: 'can' }),
     ]);
   }
 
-  // The things that differ from case to case: the pantry shelf and the forgotten object.
+  // The things that differ from ride to ride: the crime scene, the clues, the pantry shelf and the forgotten object.
   async dress(state) {
-    const key = `${state.weapon}|${state.secret.model}|${state.secret.spot}|${state.round}`;
-    if (key === this.dressed) return; this.dressed = key;
-    for (const o of this.moved ?? []) o.removeFromParent(); this.moved = []; delete this.things.secret;
+    const { scene, secret } = state; const key = [state.round, ...Object.values(scene).slice(0, 3), state.weapon, secret.model, secret.spot].join('|');
+    if (key === this.dressed) return this.leaveMark(state); this.dressed = key; this.things = {}; this.spotted = null;
+    for (const o of this.moved ?? []) o.removeFromParent(); this.moved = [];
+    const jobs = []; const put = (thing, name, x, y, z, more) => jobs.push(this.place(name, x, y, z, more).then((o) => { if (this.dressed !== key) return o.removeFromParent(); this.moved.push(o); if (thing) (this.things[thing] ??= []).push(o); }));
     const sizes = { brass_vase_01: 0.3, cross_pein_hammer: 0.3, carved_wooden_elephant: 0.26, brass_pot_01: 0.22, modified_thermos: 0.29 };
-    const jobs = state.shelf.map((name, i) => (name === state.weapon ? null : this.place(name, 3.72 + i * 0.4, i % 2 ? 1.63 : 1.19, -1.42, { size: sizes[name], tilt: name === 'cross_pein_hammer' ? 1.35 : 0, turn: 0.4 })));
-    const s = state.secret; const at = s.spot === 'door' ? [-8.45, 0.012, -0.72] : [-6.28, 0.004, 1.2];
-    const size = { cigarette_pack: 0.11, cassette_player: 0.2, vintage_pocket_watch: 0.09, fishermans_hat: 0.34, bananas: 0.24 }[s.model];
-    jobs.push(this.place(s.model, at[0], at[1], at[2], { size, thing: 'secret', turn: 0.7, only: s.model === 'bananas' ? /bunch/ : undefined, tilt: ['cassette_player', 'vintage_pocket_watch'].includes(s.model) ? -Math.PI / 2 : 0 }));
-    for (const j of jobs) if (j) { const o = await j; if (this.dressed === key) this.moved.push(o); else o.removeFromParent(); }
+    state.shelf.forEach((name, i) => { if (name !== state.weapon) put(null, name, 3.72 + i * 0.4, i % 2 ? 1.63 : 1.19, -1.42, { size: sizes[name], tilt: name === 'cross_pein_hammer' ? 1.35 : 0, turn: 0.4 }); });
+    const size = { cigarette_pack: 0.11, cassette_player: 0.2, vintage_pocket_watch: 0.09, fishermans_hat: 0.34, bananas: 0.24, made_letter: 0.24, small_plastic_torch: 0.2, vintage_lighter: 0.08 }[secret.model];
+    put('secret', secret.model, ...SPOTS[secret.spot].put, { size, turn: 0.7, tilt: ['cassette_player', 'vintage_pocket_watch'].includes(secret.model) ? -Math.PI / 2 : 0 });
+    await this.ready; if (this.dressed !== key) return;
+    // What always stands in the coach becomes a clue in some stories, and is out of the way in others.
+    for (const [name, o] of Object.entries(this.named)) o.visible = !SCENES[scene.story].hide?.includes(name) && !(['clipboard', 'page'].includes(name) && !Object.values(SCENES[scene.story].things).some((x) => x.use?.includes('clipboard')));
+    for (const [id, { use = [], add }] of Object.entries(clues(state))) { for (const name of use) if (this.named[name]) (this.things[id] ??= []).push(this.named[name]); if (add) put(id, ...add); }
+    this.leaveMark(state); await Promise.allSettled(jobs);
+  }
+
+  // What the murderer left at the crime scene: shoe marks, a word on the mirror, or a note.
+  leaveMark({ scene: { story, mark } }) {
+    const key = `${story}|${mark}`; if (key === this.marked) return; this.marked = key;
+    for (const o of this.left ?? []) { o.geometry.dispose(); o.material.map.dispose(); o.material.dispose(); o.removeFromParent(); } this.left = []; if (!mark) return;
+    const flat = (w, h, map, more) => { const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, ...more })); this.root.add(o); this.left.push(o); return o; };
+    if (story === 'mirror') { const o = flat(0.44, 0.22, picture(512, 256, (c) => { c.fillStyle = '#f4f1e6'; c.font = '700 150px "Comic Sans MS", "Segoe Print", cursive'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.translate(256, 134); c.rotate(-0.06); c.fillText(mark, 0, 0, 470); c.fillRect(120, 84, 7, 40); c.fillRect(300, 80, 6, 34); }), { roughness: 0.9, emissive: '#8b887c', emissiveIntensity: 0.35 }); o.position.set(-6.6, 1.49, 1.545); o.rotation.y = Math.PI; }
+    if (story === 'trap') { const o = flat(0.17, 0.22, picture(340, 440, (c) => { c.fillStyle = mark; c.fillRect(0, 0, 340, 440); c.fillStyle = '#26221f'; c.font = '700 44px "Segoe Print", "Comic Sans MS", cursive'; c.textAlign = 'center'; ['Come to', 'the fuse box', 'at 11.', 'Come alone.'].forEach((x, i) => c.fillText(x, 170, 100 + i * 78, 310)); }), { roughness: 0.85 }); o.rotation.set(-Math.PI / 2, 0, 0.5); o.position.set(6.62, 0.012, -0.28); }
+    if (story === 'door') {
+      const sole = (left) => picture(128, 300, (c) => {
+        c.fillStyle = 'rgba(176,146,98,.85)'; if (left) { c.translate(128, 0); c.scale(-1, 1); }
+        c.beginPath(); c.ellipse(62, 96, 46, 84, 0.06, 0, 7); c.fill(); c.beginPath(); c.ellipse(58, 246, 34, 44, 0, 0, 7); c.fill(); c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; c.strokeStyle = '#000'; c.lineWidth = 11;
+        if (mark === 'stripes') for (const y of [56, 92, 128]) c.fillRect(10, y, 110, 15);
+        if (mark === 'star') { c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5; const r = i % 2 ? 14 : 35; c.lineTo(62 + Math.cos(a) * r, 94 + Math.sin(a) * r); } c.fill(); }
+        if (mark === 'fish') { c.beginPath(); c.ellipse(58, 94, 26, 15, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(78, 94); c.lineTo(102, 74); c.lineTo(102, 114); c.fill(); }
+      });
+      // From the body towards the washroom
+      [[-8.05, -0.12, 2.5], [-7.86, 0.2, 2.3], [-7.6, 0.33, 1.95], [-7.33, 0.55, 1.7], [-7.0, 0.52, 1.57], [-6.7, 0.7, 1.57]].forEach(([x, z, turn], i) => { const o = flat(0.115, 0.27, sole(i % 2), { roughness: 0.75 }); o.rotation.set(-Math.PI / 2, 0, -turn); o.position.set(x, 0.009, z); });
+    }
   }
 
   // `on` is 1 when the lights work and 0 in the blackout.

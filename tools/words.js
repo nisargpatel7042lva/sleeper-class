@@ -11,12 +11,13 @@ const unquote = (s) => s.replace(/\\(['"])/g, '$1');
 
 /** Every English text the player can see that the page itself writes. */
 export async function collect() {
-  const [app, html, room, server] = await Promise.all(['public/app.js', 'public/index.html', 'server/room.js', 'server/app.js'].map((f) => readFile(at(f), 'utf8')));
+  const [app, scenes, html, room, server] = await Promise.all(['public/app.js', 'public/scene/scenes.js', 'public/index.html', 'server/room.js', 'server/app.js'].map((f) => readFile(at(f), 'utf8')));
   const found = new Set();
   const take = (text, pattern) => { for (const m of text.matchAll(pattern)) found.add(unquote(m[1] ?? m[2])); };
   take(html, /data-t(?:-label)?="([^"]+)"/g);
   take(app, /\bt\((?:'((?:[^'\\]|\\.)+)'|"((?:[^"\\]|\\.)+)")/g);
-  for (const name of ['THING', 'PLACE', 'SHORT']) take(app.match(new RegExp(`const ${name} = \\{([^}]+)\\}`))[1], /: '((?:[^'\\]|\\.)+)'/g);
+  for (const name of ['PLACE', 'SHORT']) take(app.match(new RegExp(`const ${name} = \\{([^}]+)\\}`))[1], /: '((?:[^'\\]|\\.)+)'/g);
+  take(scenes, /\b(?:label|found|access|mark|rule): '((?:[^'\\]|\\.)+)'/g);
   for (const file of [room, server]) take(file, /(?:error: |problem\()(?:'((?:[^'\\]|\\.)+)'|"((?:[^"\\]|\\.)+)")/g);
   return [...found];
 }

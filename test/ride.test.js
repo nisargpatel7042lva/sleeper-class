@@ -6,9 +6,11 @@ import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
 import { serveFile } from '../server/files.js';
 import { LANGUAGES } from '../server/languages.js';
-import { answer, applyStory, clueCards, leads, plot, questionsFor, solution, topicsFor } from '../server/mystery.js';
+import { THINGS, answer, applyStory, clueCards, leads, plot, questionsFor, solution, topicsFor } from '../server/mystery.js';
 import { createMockSarvam, createSarvam, languageOf } from '../server/sarvam.js';
 import { createSeal } from '../server/seal.js';
+import { ALIBIS, LIES, PAPERS, SPOTS, STORIES } from '../server/stories.js';
+import * as scenes from '../public/scene/scenes.js';
 import { collect, holes } from '../tools/words.js';
 
 async function station(t, { sarvam = createMockSarvam(), timing, maxPerDay, ...more } = {}) {
@@ -86,8 +88,26 @@ test('in 2000 random cases exactly one person fits, and every clue card is true'
     assert.deepEqual(both(cards.register.proves.weapon, cards.luggage.proves.trace), [c.killer], 'so do the weapon and the trace');
     // No card names the murderer as the murderer.
     for (const [id, k] of Object.entries(cards)) assert.ok(!/undefined|null|\[object/.test(k.title + k.text), `${id}: ${k.text}`);
-    assert.equal(solution(c).proofs.length, 3);
+    assert.equal(solution(c).proofs.length, 3); for (const p of solution(c).proofs) assert.ok(!/undefined|null|\[object|\{\w/.test(p), p);
+    assert.notEqual(c.person(c.pair[0]).bay, c.person(c.liar).bay, 'the witness did not sit next to the empty place');
   }
+});
+
+test('there are five storylines, each with its own crime scene, and none comes twice in a row', () => {
+  const ids = Object.keys(STORIES); assert.equal(ids.length, 5);
+  assert.equal(new Set(ids.map((id) => STORIES[id].at)).size, 5); assert.equal(new Set(ids.map((id) => scenes.SCENES[id].at)).size, 5);
+  assert.deepEqual(Object.keys(scenes.SCENES), ids);
+  assert.deepEqual([Object.keys(scenes.PROOFS), Object.keys(scenes.PAPERS), Object.keys(scenes.SPOTS).sort()], [Object.keys(ALIBIS), Object.keys(PAPERS), Object.keys(SPOTS).sort()]);
+  let seen = []; const order = [];
+  for (let i = 0; i < 400; i++) {
+    const c = plot(seen); assert.ok(!seen.includes(c.story)); order.push(c.story); seen = [...seen, c.story].slice(-4);
+    // Every clue has a place, and nobody was hiding where the murderer ran to or where the body was found.
+    const where = scenes.clues({ scene: { story: c.story, proof: c.proof, paper: c.paper }, secret: { spot: c.lie.spot } });
+    for (const id of THINGS) assert.ok(where[id]?.at && where[id].label && where[id].view, `${c.story} ${id}`);
+    for (const spot of [c.lie.spot, Object.keys(LIES).find((k) => LIES[k].at === c.lie.at)]) assert.ok(![where.body.at, where.bin.at].includes(spot), `${c.story}: ${spot}`);
+  }
+  assert.equal(new Set(order.slice(0, 5)).size, 5, 'five journeys, five stories');
+  assert.ok(STORIES[plot(['nonsense', 'toString']).story]);
 });
 
 test('following the directions always solves the case', () => {
@@ -172,7 +192,7 @@ test('two detectives share clues, each in their own language', async (t) => {
   assert.equal((await b.message('Tamil line', (m) => m.type === 'line' && m.from === a.id && m.text)).text, '[ta] (1234 bytes of speech)');
 });
 
-test('every passenger speaks their own language, and the phone translates both ways', async (t) => {
+test('with Live translation every line is heard once, translated, and the original stays on the screen', async (t) => {
   const { crew, investigate, caseOf } = await station(t);
   const [a] = await crew('en-IN');
   a.send({ type: 'start' });
@@ -182,15 +202,16 @@ test('every passenger speaks their own language, and the phone translates both w
     const tag = `[${s.lang.slice(0, 2)}]`;
     const m = await a.message(`hello from ${s.name}`, (x) => x.type === 'hello' && x.id === s.id && x.text);
     assert.ok(m.native.startsWith(tag) && m.native.includes(s.home) && m.text.startsWith('[en]'), m.native);
-    for (const part of ['native', 'phone']) await a.message(`${part} voice`, (x) => x.type === 'hello' && x.id === s.id && x.part === part);
+    await a.message('the translated voice', (x) => x.type === 'hello' && x.id === s.id && x.part === 'phone');
   }
+  assert.ok(!a.got.some((m) => m.part === 'native'), 'and only that one');
   await investigate([a]);
   const s = c.suspects[0]; const tag = `[${s.lang.slice(0, 2)}]`;
   a.got.length = 0;
   await ask(a, s.id, 'where');
   assert.ok((await a.message('the question on the phone', (m) => m.own && m.native)).native.startsWith(tag));
   assert.ok((await a.message('the answer', (m) => m.type === 'line' && m.from === s.id && m.text)).native.startsWith(tag));
-  assert.deepEqual(a.got.filter((m) => m.type === 'audio' && ['ask', 'native'].includes(m.part)).map((m) => m.part), ['ask', 'native'], 'the question is heard before the answer');
+  assert.deepEqual(a.got.filter((m) => m.type === 'audio' && m.from !== 'tte').map((m) => m.part), ['phone'], 'one voice for the whole exchange');
 });
 
 test('without Live translation everybody is heard in their own language, until a detective asks for it', async (t) => {
@@ -212,6 +233,8 @@ test('without Live translation everybody is heard in their own language, until a
   assert.ok((await a.message('the translation', (m) => m.type === 'line' && m.id === line.id && m.text)).text.startsWith('[en]'));
   await a.message('the hello, translated afterwards', (m) => m.type === 'hello' && m.id === s.id && m.text);
   await a.message('the translation aloud', (m) => m.type === 'audio' && m.id === line.id && m.part === 'phone');
+  a.got.length = 0; a.send({ type: 'live', on: false, ids: [line.id] });
+  await a.message('the own voice again', (m) => m.type === 'audio' && m.id === line.id && m.part === 'native');
   assert.ok(!b.got.some((m) => m.id === line.id));
 });
 

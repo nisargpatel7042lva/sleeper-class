@@ -18,7 +18,7 @@ Walk through the coach, search it, and question five passengers from five differ
 
 On a phone the game plays sideways, with the person on one side and your translator on the other. Every button is in the player's language.
 
-**Everybody is heard in their own language first.** Passengers speak the language of their state. The Live translation switch adds the translation, written and spoken, and also translates what was just said. You can speak any of the 11 languages at any time: Saaras recognises it, whatever language you picked for the screen.
+**One voice at a time.** Passengers speak the language of their state. Switch on Live translation, and you hear them in your language instead, while their own words stay on the screen. It also translates what was just said. You can speak any of the 11 languages at any time: Saaras recognises it, whatever language you picked for the screen.
 
 ![Tapan from West Bengal introduces himself in Bengali, with Live translation on](docs/introduction.jpg)
 
@@ -26,17 +26,27 @@ On a phone the game plays sideways, with the person on one side and your transla
 
 ![A clue card: what the body tells you, and where to look next](docs/clue.jpg)
 
-### A new case every ride that can always be solved
+### Five storylines, and a new case every ride that can always be solved
 
-- **The rules pick the facts.** For each ride the server chooses the murderer, an innocent person who also lies, two people who were together, the weapon and the trace on the body. Only the murderer fits every clue.
+| The body is found | How it happened | What the murderer left behind | Who could do it |
+|---|---|---|---|
+| On a berth in compartment 2 | A blow in the dark | A mark on the body | The pantry register |
+| On the pantry floor | Poison in the tea | A tea order | Who opened the medicine box |
+| At the open back door | A blow, and a push that came too late | Muddy shoe marks | Who had the door key |
+| At the washbasin | A blow from behind | A word the victim wrote on the mirror | Who went to the lost property box |
+| Under the fuse box | An electric trap | A note on coloured paper | Who opened the electrician's tool box |
+
+The game does not repeat a storyline until you have played the other four. The lies, alibis, letters and secrets change too.
+
+- **The rules pick the facts.** For each ride the server chooses the murderer, an innocent person who also lies, two people who were together, the storyline, the weapon and the trace. Only the murderer fits every clue.
 - **Sarvam 105B writes the story around them:** who the victim was, who the suspects are, and why each of them had a reason. A story that breaks the rules is refused, and a ready-made one is used.
 - **Suspects stick to the case file.** Sarvam first works out what your question is about. The case file then gives the exact answer, and Sarvam says it in that person's own way and language, then translates it into yours. For anything else, they say honestly that they do not know. Asked if they are real, they say that they are AI characters.
 
-Tests build 2,000 random cases and check that exactly one person fits, and follow the suggestion cards through 300 more to check that they always lead to the murderer.
+Tests build 2,000 random cases over all five storylines and check that exactly one person fits, and follow the suggestion cards through 300 more to check that they always lead to the murderer.
 
 Built for the Sarvam Year-End Hackathon, Open Initiative track.
 
-> **Status: day 2.** Online on Vercel, where a Gujarati case was played from boarding to the verdict, past the five-minute limit. A full case played with real Sarvam answers in Hindi, and shorter rides in Gujarati and English, at phone and laptop size. Voices start 1 to 2 seconds after a question. Not tried yet: real phones.
+> **Status: day 2.** Online on Vercel, where a Gujarati case was played from boarding to the verdict, past the five-minute limit. All five storylines opened with real Sarvam stories, at phone and laptop size. Voices start 1 to 2 seconds after a question. Not tried yet: real phones.
 
 ## Run it
 
@@ -70,16 +80,17 @@ Vercel's free plan ends every live connection after five minutes, and a ride tak
 | Work out what a question is about | Sarvam 105B Conversations |
 | Give the answer in the suspect's language | Sarvam 105B Conversations |
 | Interpret both ways on the detective's phone | Sarvam 105B Conversations |
-| Speak the question, the answer and its translation, in a woman's or a man's voice | Bulbul v4 Flash |
+| Speak each answer once, in the language you chose to hear, in a woman's or a man's voice | Bulbul v4 Flash |
 | Translate the clue cards and the suggestions | Sarvam 105B Conversations |
 | Translate every button and message of the page, once (`npm run words`) | Sarvam 105B Conversations |
 | Take over if the interpreter fails | Mayura v1 |
 | Decide whether a message is safe to pass on, and check free answers by suspects | Sarvam Prism (Decisions API) |
 
 ```
-your question → Saaras recognises the language → with Live translation on, the phone translates it (105B) → Bulbul says it to them
-             → what is it about? (105B) → case file → answer in their language (105B) → Bulbul
-             → with Live translation on, the phone translates the answer (105B) → Bulbul says it to you
+your question → Saaras recognises the language → the phone writes it in their language (105B)
+             → what is it about? (105B) → case file → answer in their language (105B)
+             → Live translation off: Bulbul says that answer
+             → Live translation on: 105B translates it, and Bulbul says only the translation
 ```
 
 **Why a chat model interprets.** Punchlines did not survive the translation API. "I texted my boss *I love you* and he replied *leave not approved*" came out as "he said no". Told to act as a live interpreter, Sarvam 105B Conversations kept the punchline in all three languages we tried it in, and usually answered in under 0.3 seconds.
@@ -97,6 +108,7 @@ The safety check and the translations run at the same time, but nothing is deliv
 
 ## Code
 
+- `server/stories.js`: the five storylines, the lies, the alibis and the letters
 - `server/mystery.js`: the cases, the clues, the suggestions and the proof
 - `server/suspects.js`: how a suspect understands a question and answers it
 - `server/room.js`: the rules of a ride, and how messages reach everyone
@@ -105,6 +117,7 @@ The safety check and the translations run at the same time, but nothing is deliv
 - `api/ws.js`: the live part on Vercel
 - `server/sarvam.js`: the Sarvam client, and the mock used in tests
 - `public/app.js`: the screens: chat, notebook, clue cards and map
+- `public/scene/scenes.js`: where the body and the clues are in each storyline
 - `public/scene/`: the 3D coach, the people and the countryside, with [three.js](https://threejs.org) and no build step
 - `public/sound.js`: the train sounds, made in the browser
 - `tools/build.js`: collects the page for Vercel, into `dist`

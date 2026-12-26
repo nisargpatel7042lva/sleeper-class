@@ -32,11 +32,11 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
 
   const wss = new WebSocketServer({ server: http, path, maxPayload: MAX_AUDIO });
 
-  function newRoom() {
+  function newRoom(seen) {
     if (rooms.size >= MAX_ROOMS) return null;
     let code;
     do { code = Array.from({ length: 5 }, () => CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join(''); } while (rooms.has(code));
-    const room = new Room(code, options(code));
+    const room = new Room(code, { ...options(code), seen: Array.isArray(seen) ? seen.filter((id) => typeof id === 'string').slice(-4) : [] });
     rooms.set(code, room);
     return room;
   }
@@ -46,7 +46,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
   function resume(msg, send) {
     const code = String(msg.code); const token = String(msg.token); let room = rooms.get(code);
     const save = msg.save ? seal.open(msg.save) : null;
-    const mine = save?.code === code && save.players[0].token === token;
+    const mine = save?.code === code && Boolean(save.case.story) && save.players[0].token === token;
     const known = room?.players.some((p) => p.token === token);
     if (mine && (!known || save.rev > room.rev) && (room || rooms.size < MAX_ROOMS)) {
       room?.close(); room = new Room(code, { ...options(code), save }); rooms.set(code, room); log(code, 'ride brought back');
@@ -118,7 +118,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
         if (!name) return problem('Please enter your name.');
         if (!Object.hasOwn(LANGUAGES, msg.lang)) return problem('Please choose your language.');
         const voice = msg.voice === 'female' ? 'female' : 'male';
-        const target = msg.code ? rooms.get(String(msg.code).trim().toUpperCase()) : newRoom();
+        const target = msg.code ? rooms.get(String(msg.code).trim().toUpperCase()) : newRoom(msg.played);
         if (!target) return problem(msg.code ? 'No ride has that code. Check it and try again.' : 'All trains are full right now. Try again soon.');
         const result = target.add({ name, lang: msg.lang, voice, live: msg.live === true }, send);
         if (result.error) return problem(result.error);

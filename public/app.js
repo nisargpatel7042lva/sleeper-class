@@ -1,3 +1,4 @@
+import { SCENES, clues } from './scene/scenes.js';
 import { trainSound } from './sound.js';
 import { t, speak } from './words.js';
 
@@ -42,8 +43,8 @@ setInterval(() => {
 const suspect = (id) => state?.suspects.find((s) => s.id === id);
 const player = (id) => state?.players.find((p) => p.id === id);
 const nameOf = (id) => (id === 'tte' ? state.tte.name : suspect(id)?.name ?? player(id)?.name ?? 'Somebody');
-// t('The body') t('The diary') t('The bin') t('The register') t('The bags') t('The fuse box') t('Something on the floor')
-const THING = { body: 'The body', diary: 'The diary', bin: 'The bin', register: 'The register', luggage: 'The bags', fuse: 'The fuse box', secret: 'Something on the floor' };
+// The clues of this ride and where they are: id -> { at, label }. The names come from scene/scenes.js, and `npm run words` translates them.
+let THING = {}; const story = () => SCENES[state.scene.story];
 
 let statusTimer = 0;
 function status(text, bad = false, stay = false) { clearTimeout(statusTimer); $('status').textContent = text; $('status').classList.toggle('bad', bad); if (text && !stay) statusTimer = setTimeout(() => status(''), 6000); }
@@ -80,8 +81,7 @@ const faces = (ids) => el('span', { className: 'faces' }, ids.map((id) => photo(
 const cardPicture = (c) => (c.icon === 'body' ? photo('person', state.victim.model) : c.icon === 'person' ? faces(c.about) : photo('prop', c.icon));
 
 // ---- sound: clips play one after another, and wait while you are talking ----
-// Everybody is heard in their own language. With Live translation on, they get quieter after a moment, and the detective's
-// phone speaks the translation over them, like an interpreter does.
+// Every line is heard once. Everybody speaks their own language, or with Live translation on, they are dubbed into yours.
 
 const Audio = window.AudioContext || window.webkitAudioContext;
 let audioCtx = null; let sound = null; let playing = null;
@@ -98,7 +98,7 @@ let mouth = null;
 function closeMouth(m) { if (mouth && (!m || m === mouth)) { stage?.speaking(mouth.id, 0); mouth = null; } }
 // Stops everything that is being said. With `onlySuspects`, what your team said still gets its turn.
 function hush(onlySuspects) {
-  const keep = onlySuspects ? queue.filter((x) => player(x.from) && x.part !== 'ask') : [];
+  const keep = onlySuspects ? queue.filter((x) => player(x.from)) : [];
   run++; playing = null; for (const c of [...live]) c.stop(); closeMouth(); queue.length = 0; queue.push(...keep); sound?.quiet(talk.wanted); playNext();
 }
 
@@ -107,47 +107,44 @@ async function playNext() {
   const mine = run; const item = playing = queue.shift(); sound?.quiet(true); drawTalkers();
   await play(item, mine);
   if (mine !== run) return;
-  if (item.part !== 'native' || !item.more) for (const c of [...live]) c.stop();
   playing = null; drawTalkers();
   if (queue.length) return playNext();
-  sound?.quiet(talk.wanted); if (!(item.part === 'native' && item.foreign && translating)) meetNext(item);
+  sound?.quiet(talk.wanted); meetNext(item);
 }
 
 async function play(item, mine) {
-  const { audio, part, from, text = '', more } = item; let buffer = null;
+  const { audio, from, text = '' } = item; let buffer = null;
   if (audio && audioCtx) try { buffer = await audioCtx.decodeAudioData(Uint8Array.from(atob(audio), (c) => c.charCodeAt(0)).buffer); } catch (err) { console.warn('Could not play a clip', err); }
   if (mine !== run) return;
-  const length = buffer ? buffer.duration * 1000 : part === 'ask' ? 700 : part === 'native' && more ? 1500 : Math.min(9000, Math.max(1800, text.length * 60));
+  const length = buffer ? buffer.duration * 1000 : Math.min(9000, Math.max(1800, text.length * 60));
   showLine(item.id, length);
   await new Promise((done) => {
     const clip = { stop: () => { live.delete(clip); closeMouth(clip.mouth); done(); } }; live.add(clip);
-    const mobile = part === 'phone' || part === 'ask'; let loud = null;
-    if (!buffer) { if (!mobile) mouth = clip.mouth = { id: from, level: () => Math.max(0, Math.sin(performance.now() / 60)) * 0.6 }; setTimeout(clip.stop, length); }
+    if (!buffer) { mouth = clip.mouth = { id: from, level: () => Math.max(0, Math.sin(performance.now() / 60)) * 0.6 }; setTimeout(clip.stop, length); }
     else {
-      const source = audioCtx.createBufferSource(); source.buffer = buffer; loud = audioCtx.createGain(); let out = source;
+      const source = audioCtx.createBufferSource(); source.buffer = buffer;
       // Everybody speaks a little differently.
-      if (!mobile) source.playbackRate.value = 1 + ((suspect(from) ? state.suspects.indexOf(suspect(from)) : 2) - 2) * 0.025;
-      else for (const [type, frequency] of [['highpass', 260], ['lowpass', 5200]]) { const f = audioCtx.createBiquadFilter(); f.type = type; f.frequency.value = frequency; out = out.connect(f); } // a small phone speaker
-      out.connect(loud).connect(audioCtx.destination); if (!mobile) mouth = clip.mouth = { id: from, level: follow(source) };
+      source.playbackRate.value = 1 + ((suspect(from) ? state.suspects.indexOf(suspect(from)) : 2) - 2) * 0.025;
+      source.connect(audioCtx.destination); mouth = clip.mouth = { id: from, level: follow(source) };
       const stop = clip.stop; clip.stop = () => { source.onended = null; try { source.stop(); } catch { /* already over */ } stop(); };
       source.onended = stop; source.start(); setTimeout(stop, length * 1.1 + 1500); // a phone can suspend the sound for ever
     }
-    if (part !== 'native' || !more) return;
-    const since = performance.now();
-    (function duck() {
-      if (!live.has(clip)) return;
-      if (performance.now() - since < 2100 || queue[0]?.id !== item.id) return setTimeout(duck, 120);
-      loud?.gain.setTargetAtTime(0.09, audioCtx.currentTime, 0.2); done();
-    })();
   });
 }
-// `more` means that a translation will follow.
-const wordsOf = (line, part) => { const foreign = Boolean(line.native) && part === 'native'; return { text: foreign ? line.native : line.text, foreign, more: foreign && (translating || Boolean(line.clips?.phone)) }; };
-function hear(line, msg) {
-  (line.clips ??= {})[msg.part ?? 'solo'] = msg.audio;
-  queue.push({ id: line.id, from: line.from, part: msg.part, audio: msg.audio, ...wordsOf(line, msg.part) }); playNext();
+const wordsOf = (line, part) => { const foreign = Boolean(line.native) && part === 'native'; return { text: foreign ? line.native : line.text, foreign }; };
+// The one voice in which a line is heard now, if it has arrived. While a translation is on its way, there is none.
+function partOf(line) {
+  const { native, phone, solo } = line.clips ?? {}; if (solo !== undefined) return 'solo';
+  if (translating && line.native && !line.untranslated) return phone === undefined ? null : 'phone';
+  return native !== undefined ? 'native' : phone !== undefined ? 'phone' : null;
 }
-function sayAgain(line) { hush(true); for (const part of ['native', 'phone', 'solo']) if (line.clips?.[part] !== undefined) queue.push({ id: line.id, from: line.from, part, audio: line.clips[part], ...wordsOf(line, part) }); playNext(); }
+const clipOf = (line, part) => ({ id: line.id, from: line.from, part, audio: line.clips[part], ...wordsOf(line, part) });
+function hear(line, msg) {
+  (line.clips ??= {})[msg.part ?? 'solo'] = msg.audio; const part = partOf(line);
+  if (part !== (msg.part ?? 'solo') || playing?.id === line.id || queue.some((x) => x.id === line.id)) return; // it has been switched since, or is being said already
+  queue.push(clipOf(line, part)); playNext();
+}
+function sayAgain(line) { hush(true); const part = partOf(line) ?? (line.clips?.native === undefined ? null : 'native'); if (part) queue.push(clipOf(line, part)); playNext(); }
 
 // ---- voice in: hold to talk ----
 
@@ -272,7 +269,7 @@ function drawMarks(list) {
     let node = labels.get(m.id); if (!node) { node = el('button', { type: 'button', onclick: () => go(m.id) }); labels.set(m.id, node); $('marks').append(node); }
     const key = [full, done, next, active, m.side, nameOf(m.id), document.documentElement.lang].join();
     if (node.key !== key) {
-      node.key = key; const name = THING[m.id] ? t(THING[m.id]) : nameOf(m.id);
+      node.key = key; const name = THING[m.id] ? t(THING[m.id].label) : nameOf(m.id);
       node.className = `mark${next ? ' next' : ''}${done ? ' done' : ''}${active ? ' active' : ''}`; node.setAttribute('aria-label', name);
       node.replaceChildren(...[m.side < 0 && icon('chevron-left'), icon(done ? 'check' : THING[m.id] ? 'search' : m.id === 'tte' ? 'circle-help' : 'message-circle'), full && el('span', {}, name), active && !isPhone && el('kbd', {}, 'E'), m.side > 0 && icon('chevron-right')].filter(Boolean));
       node.hidden = false; node.w = node.offsetWidth; node.h = node.offsetHeight;
@@ -321,8 +318,8 @@ function drawPlan() {
   for (const b of plan.querySelectorAll('button')) {
     const id = b.dataset.place; const who = b.firstElementChild; const list = playing || state.phase === 'lobby' ? state.suspects.filter((s) => `bay${s.bay}` === id).sort((p, q) => seatX(p) - seatX(q)) : [];
     const key = [state.round, playing, ...list.map((s) => `${s.model}${s.claim ? 1 : 0}`), goalAt === id ? goal : ''].join(); if (who.dataset.key === key) continue; who.dataset.key = key;
-    who.replaceChildren(...(SIGN[id] ? [icon(SIGN[id])] : []), ...list.map((s) => photo('person', s.model, `${s.claim ? 'done' : ''}${goal === s.id ? ' goal' : ''}`)),
-      ...(playing && id === 'bay2' ? [photo('person', state.victim.model, `dead${goal === 'body' ? ' goal' : ''}`)] : []), ...(id === 'front' ? [photo('person', state.tte.model, goal === 'tte' ? 'goal' : '')] : []),
+    who.replaceChildren(...(SIGN[id] && !(playing && id === story().at) ? [icon(SIGN[id])] : []), ...list.map((s) => photo('person', s.model, `${s.claim ? 'done' : ''}${goal === s.id ? ' goal' : ''}`)),
+      ...(playing && id === story().at ? [photo('person', state.victim.model, `dead${goal === 'body' ? ' goal' : ''}`)] : []), ...(id === 'front' ? [photo('person', state.tte.model, goal === 'tte' ? 'goal' : '')] : []),
       ...(goalAt === id && THING[goal] && !['body', 'tte'].includes(goal) ? [el('em', { className: 'goal' }, icon('search'))] : []));
   }
 }
@@ -339,11 +336,9 @@ const step = (n) => () => { const to = places[places.findIndex((p) => p.id === (
 $('goBack').onclick = step(-1); $('goOn').onclick = step(1); $('turn').onclick = () => stage?.turnBack();
 
 // The big map: every place, with everybody and everything in it.
-const IN = { bay1: ['luggage'], bay2: ['body', 'diary'], pantry: ['bin', 'register'], front: ['tte', 'fuse'] };
 function inPlace(id) {
-  const hunting = state.phase === 'hunt'; const ids = [...state.suspects.filter((s) => `bay${s.bay}` === id).map((s) => s.id), ...(IN[id] ?? [])].filter((x) => hunting || !THING[x]);
-  if (hunting && id === (state.secret.spot === 'door' ? 'back' : 'wash') && (state.leads.some((l) => l.where === 'secret') || state.clues.some((c) => c.id === 'secret'))) ids.push('secret');
-  return ids;
+  const known = (x) => x !== 'secret' || state.leads.some((l) => l.where === 'secret') || state.clues.some((c) => c.id === 'secret');
+  return [...state.suspects.filter((s) => `bay${s.bay}` === id).map((s) => s.id), ...(id === 'front' ? ['tte'] : []), ...(state.phase === 'hunt' ? Object.keys(THING).filter((x) => THING[x].at === id && known(x)) : [])];
 }
 function openMap() { if (!state) return; closeBook(); closeCard(); $('map').hidden = false; drawMap(); $('map').querySelector('.here button')?.focus(); }
 function closeMap() { $('map').hidden = true; }
@@ -353,7 +348,7 @@ function drawMap() {
   $('places').replaceChildren(...places.map((p) => {
     const ids = inPlace(p.id);
     return el('li', { className: p.id === here ? 'here' : '' }, button('place', t(PLACE[p.id]), () => visit(p.id), p.id === here ? 'map-pin' : 'footprints'),
-      ids.length > 0 && el('div', { className: 'chips' }, ids.map((id) => button(`chip${id === goal ? ' next' : ''}${hunting && id !== 'tte' && finished(id) ? ' done' : ''}`, THING[id] ? t(THING[id]) : nameOf(id), () => go(id), hunting && id !== 'tte' && finished(id) ? 'check' : THING[id] ? 'search' : 'message-circle'))));
+      ids.length > 0 && el('div', { className: 'chips' }, ids.map((id) => button(`chip${id === goal ? ' next' : ''}${hunting && id !== 'tte' && finished(id) ? ' done' : ''}`, THING[id] ? t(THING[id].label) : nameOf(id), () => go(id), hunting && id !== 'tte' && finished(id) ? 'check' : THING[id] ? 'search' : 'message-circle'))));
   }));
 }
 
@@ -384,9 +379,11 @@ function setLive(on, only) {
     if (meet) ids = [...hellos.values()].filter(foreign).sort((p, q) => (p.from === page) - (q.from === page)).map((h) => h.id);
     else if (talkingTo) { ids = (talks.get(talkingTo) ?? []).filter(foreign).slice(-4).map((l) => l.id); const met = hellos.get(talkingTo); if (!talks.get(talkingTo)?.length && foreign(met)) ids = [met.id]; }
   }
-  if (!on) for (let i = queue.length; i--;) if (queue[i].part === 'phone') queue.splice(i, 1);
-  if (meet) clearTimeout(meet.timer);
-  send({ type: 'live', on, ids }); drawTalkers();
+  // Whoever is speaking now stops, and says it again in the other language.
+  for (let i = queue.length; i--;) if (queue[i].part === (on ? 'native' : 'phone')) queue.splice(i, 1);
+  if (playing?.part === (on ? 'native' : 'phone')) hush(true);
+  if (meet) { clearTimeout(meet.timer); if (!on) ids = [...hellos.values()].filter((h) => h.native && h.clips?.native === undefined).map((h) => h.id); }
+  send({ type: 'live', on, ids }); if (meet && hellos.has(meet.pages[meet.at])) queueHello(hellos.get(meet.pages[meet.at])); drawTalkers();
 }
 const translateButton = (onclick) => button('translate', t('Live translation'), onclick, 'languages');
 function openChat(id) {
@@ -397,7 +394,7 @@ $('closeChat').onclick = closeChat;
 // One thing that was said: the passenger's own words, and the translation if the detective wants one.
 function bubble(line, old) {
   const on = playing?.id === line.id && playing.part; const own = line.own; const s = suspect(own ? line.to : line.from);
-  const native = line.native && el('p', { className: `native${on === 'native' || on === 'ask' ? ' on' : ''}`, lang: s?.lang ?? '' }, on === 'native' || on === 'ask' ? bars() : null, line.native);
+  const native = line.native && el('p', { className: `native${on === 'native' ? ' on' : ''}`, lang: s?.lang ?? '' }, on === 'native' ? bars() : null, line.native);
   const text = el('p', { className: `text${on === 'phone' || (on === 'native' && !line.native) ? ' on' : ''}` }, on === 'phone' ? bars() : null, line.text ?? el('span', { className: 'dots' })); const shown = line.text || !line.native || translating;
   const box = el(own || !line.clips ? 'div' : 'button', { type: 'button', className: `${own ? 'mine' : 'theirs'}${old ? ' old' : ''}` }, own ? [text, native] : [native, shown && text], line.untranslated && el('small', {}, t('This could not be translated.')));
   if (box.tagName === 'BUTTON') { box.onclick = () => sayAgain(line); box.title = t('Hear it again'); }
@@ -451,10 +448,9 @@ const hellos = new Map(); // passenger -> { native, text, clips }
 let meet = null; let meetSharma = null; // meet = { at: which page, pages: ['victim', s1, …, 'all'], timer }
 function heardHello({ type, ...msg }) {
   const id = msg.id; if (!hellos.has(id)) hellos.set(id, { from: id }); const h = hellos.get(id);
-  if ('audio' in msg) { (h.clips ??= {})[msg.part] = msg.audio; if (meet?.pages[meet.at] === id) queueHello(h, msg.part); } else { Object.assign(h, msg, { id: `hello-${id}` }); if (meet) drawMeet(); }
+  if ('audio' in msg) { (h.clips ??= {})[msg.part] = msg.audio; if (meet?.pages[meet.at] === id && partOf(h) === msg.part) queueHello(h); } else { Object.assign(h, msg, { id: `hello-${id}` }); if (meet) drawMeet(); }
 }
-function queueHello(h, part) { if (h.clips?.[part] === undefined || (part === 'phone' && h.clips.native === undefined)) return; if (part === 'native' && h.clips.phone !== undefined) { queue.push(clipOf(h, 'native'), clipOf(h, 'phone')); return playNext(); } queue.push(clipOf(h, part)); playNext(); }
-const clipOf = (h, part) => ({ id: h.id, from: h.from, part, audio: h.clips[part], ...wordsOf(h, part) });
+function queueHello(h) { const part = partOf(h); if (!part || playing?.id === h.id || queue.some((x) => x.id === h.id)) return; queue.push(clipOf(h, part)); playNext(); }
 function openMeet() {
   meet = { at: 0, pages: ['victim', ...[...state.suspects].sort((p, q) => seatX(p) - seatX(q)).map((s) => s.id), 'all'] };
   $('meet').hidden = false; document.body.classList.add('meeting'); turnPage(0); if (sideways.matches) cover('meet');
@@ -464,7 +460,7 @@ function turnPage(at) {
   clearTimeout(meet.timer); if (meet.at !== at) hush(); meet.at = at; const id = meet.pages[at];
   // The picture catches up with the new state first.
   setTimeout(() => { if (meet?.pages[meet.at] === id) { if (id === 'all') stage?.visit('bay2'); else stage?.goTo(id, true); } }); drawMeet(); $('meet').scrollTop = 0;
-  const h = hellos.get(id); if (h?.clips?.native !== undefined) queueHello(h, 'native');
+  const h = hellos.get(id); if (h) queueHello(h);
 }
 // Moves on by itself a moment after somebody has finished speaking.
 function meetNext(item) {
@@ -496,9 +492,10 @@ function foundClue({ id, by, again }) {
 // Objects can be turned round with a finger.
 function turntable(name) {
   const view = el('canvas', { className: 'turntable', width: 320, height: 320, attrs: { role: 'img' } }); const ink = view.getContext('2d'); let at = 0; let drag = null; let film = null; let last = 0;
+  const page = /^(clipboard|made_(letter|telegram|fines|list))$/.test(name); let sways = page; // a page always faces the reader, until a finger turns it
   const draw = () => { if (!film) return; const { image, size, turns, cols } = film; const i = ((Math.floor(at) % turns) + turns) % turns; ink.drawImage(image, (i % cols) * size, Math.floor(i / cols) * size, size, size, 0, 0, 320, 320); };
-  loading.then(() => stage?.spin(name)).then((f) => { film = f; if (!f) return; last = performance.now(); (function round(now = last) { if (!view.isConnected) return; if (!drag) at += Math.min(100, now - last) * 0.0035; last = now; draw(); requestAnimationFrame(round); })(); }).catch(() => {});
-  view.onpointerdown = (e) => { drag = { x: e.clientX, at }; view.setPointerCapture(e.pointerId); }; view.onpointermove = (e) => { if (drag) at = drag.at - (e.clientX - drag.x) / 11; }; view.onpointerup = view.onpointercancel = () => { drag = null; };
+  loading.then(() => stage?.spin(name)).then((f) => { film = f; if (!f) return; last = performance.now(); (function round(now = last) { if (!view.isConnected) return; if (sways) at = -1.4 + Math.sin(now / 1400) * 2; else if (!drag && !page) at += Math.min(100, now - last) * 0.0035; last = now; draw(); requestAnimationFrame(round); })(); }).catch(() => {});
+  view.onpointerdown = (e) => { sways = false; drag = { x: e.clientX, at }; view.setPointerCapture(e.pointerId); }; view.onpointermove = (e) => { if (drag) at = drag.at - (e.clientX - drag.x) / 11; }; view.onpointerup = view.onpointercancel = () => { drag = null; };
   return view;
 }
 function openCard(c, fresh = false) {
@@ -545,13 +542,14 @@ for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => openB
 
 function marks(s) {
   const m = (text, kind) => el('span', { className: kind }, text);
+  const fact = (name, yes) => m(`${t(name)}: ${yes == null ? '?' : yes ? t('yes') : t('no')}`, yes == null ? '' : yes ? 'bad' : 'good');
   const alibi = { true: [t('Story checked'), 'good'], lied: [t('Lied about where they were'), 'bad'], open: [t('Story not checked'), ''] }[s.alibi] ?? [t('Not questioned yet'), ''];
-  return el('div', { className: 'marks' }, m(...alibi), s.weapon == null ? m(t('Pantry: unknown'), '') : s.weapon ? m(t('Pantry: yes'), 'bad') : m(t('Pantry: no'), 'good'), s.trace == null ? m(t('Mark on the body: unknown'), '') : s.trace ? m(t('Mark on the body: possible'), 'bad') : m(t('Mark on the body: not possible'), 'good'));
+  return el('div', { className: 'marks' }, m(...alibi), fact(story().access, s.weapon), fact(story().mark, s.trace));
 }
 function drawBook() {
   for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   const page = $('page'); const top = page.scrollTop; const left = state.total - state.clues.length;
-  if (tab === 'people') page.replaceChildren(el('h2', {}, t('Who did it?')), el('p', {}, t('The murderer cannot prove where they were, went to the pantry for the weapon, and left the mark on the body. Only one person fits all three.')),
+  if (tab === 'people') page.replaceChildren(el('h2', {}, t('Who did it?')), el('p', {}, t(story().rule)),
     el('ul', { className: 'suspects' }, state.suspects.map((s) => el('li', {}, photo('person', s.model), el('div', {}, el('h3', {}, s.name), el('p', { className: 'role' }, `${sentence(s.role)} ${t('From {state}.', { state: s.home })} ${t('Compartment {number}.', { number: s.bay })}`), el('p', { className: 'tie' }, s.tie), s.claim && el('p', { className: 'claim' }, el('b', {}, t('In the dark:')), ' ', s.claim), marks(s)),
       el('div', { className: 'do' }, state.phase === 'hunt' && button('second', t('Question'), () => go(s.id), 'message-circle'), ['hunt', 'accuse'].includes(state.phase) && button('second accuse', state.myVote === s.id ? t('Accused') : t('Accuse'), () => confirmAccuse(s), 'gavel', { 'aria-pressed': String(state.myVote === s.id) }))))));
   if (tab === 'clues') page.replaceChildren(el('h2', {}, t('{found} of {total} clue cards', { found: state.clues.length, total: state.total })), el('p', {}, state.clues.length ? t('Tap a card to look at it closely. You do not need all of them to name the murderer.') : t('Search the train and question people. Every find becomes a card here.')), el('div', { className: 'cards' }, [...state.clues].reverse().map((c) => { const b = button('card', null, () => openCard(c)); b.append(cardPicture(c), el('h3', {}, c.title), el('p', {}, c.text)); if (c.by && state.players.length > 1) b.append(el('small', {}, t('Found by {name}', { name: c.by }))); return b; }), left > 0 && el('div', { className: 'card blank' }, t('{count} more to find', { count: left }))));
@@ -575,7 +573,7 @@ function drawVeil() {
   if (phase === 'dark') return showVeil([el('div', {}, el('h2', {}, t('11 at night. The lights go out.')), el('p', {}, t('Lightning has hit the train. Stay where you are.')))], true);
   if (phase === 'brief') {
     const step = (name, text) => el('li', {}, icon(name), el('span', {}, text));
-    return showVeil(el('div', { className: 'file' }, el('h1', {}, state.title), el('div', { className: 'two' }, photo('person', state.victim.model), el('div', {}, el('h2', {}, t('{name} has been murdered', { name: state.victim.name })), el('p', {}, sentence(state.victim.who)), el('p', {}, t('It happened in the six minutes when the lights were out. All the doors are locked, so the murderer is still on this train.')))),
+    return showVeil(el('div', { className: 'file' }, el('h1', {}, state.title), el('div', { className: 'two' }, photo('person', state.victim.model), el('div', {}, el('h2', {}, t('{name} has been murdered', { name: state.victim.name })), el('p', {}, sentence(state.victim.who)), el('p', {}, el('b', {}, t(story().found)), ' ', t('It happened in the six minutes when the lights were out. All the doors are locked, so the murderer is still on this train.')))),
       el('ul', { className: 'steps' }, step('search', t('Search the train. A label floats over everything you can use. Tap it.')), step('languages', t('Question the five passengers. Each speaks another language. Tap Live translation to understand them.')), step('footprints', t('Not sure? The card at the top always tells you what to try next.')), step('gavel', t('Accuse the murderer in your notebook before {station}.', { station: state.station }))),
       el('div', { className: 'row' }, !state.ready && button('primary', t('Start the investigation'), () => { unlockAudio(); send({ type: 'ready', phase: 'brief' }); }))));
   }
@@ -590,10 +588,15 @@ function drawVeil() {
   showVeil(null);
 }
 
+// The last storylines on this device, so that the next journey is a different one.
+function played() { try { return JSON.parse(localStorage.getItem('played')) ?? []; } catch { return []; } }
+function remember(id) { try { localStorage.setItem('played', JSON.stringify([...played().filter((x) => x !== id), id].slice(-4))); } catch { /* private browsing */ } }
+
 function changePhase(from, to) {
   if (to === 'intro') { talks.clear(); hellos.clear(); meetSharma = null; leadAt = 0; seen = 0; sound?.horn(); }
   if (to === 'intro') openMeet(); else closeMeet();
   if (to === 'dark') { $('toasts').replaceChildren(); $('speech').replaceChildren(); setTimeout(() => state?.phase === 'dark' && sound?.thunder(), 600); setTimeout(() => state?.phase === 'dark' && sound?.scream(), 5200); }
+  if (to === 'intro') remember(state.scene.story);
   if (to === 'hunt') $('speech').replaceChildren(); // they have just heard it
   if (to !== 'hunt') { closeChat(); closeBook(); closeMap(); closeCard(); }
   if (to === 'accuse' || to === 'reveal') sound?.chime();
@@ -604,7 +607,7 @@ function changePhase(from, to) {
 
 function render() {
   if (!state) return;
-  stage?.sync(state); document.body.dataset.phase = state.phase;
+  THING = clues(state); stage?.sync(state); document.body.dataset.phase = state.phase;
   if (state.phase === 'lobby') for (const p of [state.victim, ...state.suspects]) photo('person', p.model); // ready before they are needed
   drawVeil(); drawLead(); drawPlan(); if (talkingTo) drawChat(); if (!$('book').hidden) drawBook(); if (!$('map').hidden) drawMap(); if (meet) drawMeet();
   $('openBook').hidden = $('openClues').hidden = ['lobby', 'intro', 'dark', 'brief'].includes(state.phase); $('foot').hidden = !['lobby', 'hunt'].includes(state.phase);
@@ -650,7 +653,7 @@ $('joinForm').onsubmit = (e) => {
   e.preventDefault(); unlockAudio(); layDown(); joinProblem(''); $('joinButton').disabled = true;
   const me = { name: $('name').value.trim(), lang: $('lang').value, voice: document.querySelector('[name=voice]:checked').value };
   try { localStorage.setItem('me', JSON.stringify(me)); } catch { /* private browsing */ }
-  store.clear(); connect({ type: 'join', live: translating, ...me });
+  store.clear(); connect({ type: 'join', live: translating, played: played(), ...me });
 };
 try { const me = JSON.parse(localStorage.getItem('me')); if (me) { $('name').value = me.name; $('lang').value = me.lang; document.querySelector(`[name=voice][value=${me.voice}]`).checked = true; } } catch { /* first visit */ }
 addEventListener('pointerdown', () => { if (audioCtx) unlockAudio(); });
