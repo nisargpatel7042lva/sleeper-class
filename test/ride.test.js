@@ -7,7 +7,7 @@ import { createApp } from '../server/app.js';
 import { serveFile } from '../server/files.js';
 import { LANGUAGES } from '../server/languages.js';
 import { MEANS, PHRASES, likeness } from '../public/phrases.js';
-import { THINGS, answer, applyStory, clueCards, covered, leads, plot, questionsFor, solution, topicsFor } from '../server/mystery.js';
+import { THINGS, answer, applyStory, clueCards, covered, leads, plot, questionsFor, quiz, solution, topicsFor } from '../server/mystery.js';
 import { createMockSarvam, createSarvam, languageOf } from '../server/sarvam.js';
 import { createSeal } from '../server/seal.js';
 import { ALIBIS, LIES, PAPERS, SPOTS, STORIES } from '../server/stories.js';
@@ -161,6 +161,42 @@ test('a hint costs ten points once, and the passenger phrases can be practised',
   assert.equal(a.state.players[0].score, 5);
   for (const list of Object.values(PHRASES)) assert.equal(list.length, MEANS.length);
   assert.ok(likeness('வணக்கம்!', 'வணக்கம்') === 1 && likeness('நன்றி', 'வணக்கம்') < 0.4 && likeness('', 'x') === 0);
+});
+
+test('the listening bonus has one right meaning, and a wrong one never sounds like the case', () => {
+  for (let i = 0; i < 300; i++) {
+    const c = plot(Object.keys(STORIES).filter((_, n) => n !== i % 5)); const has = new Set(i % 2 ? ['truth', 'empty', 'secret'] : []);
+    for (const s of c.suspects) for (const topic of ['where', 'saw', 'victim', 'weapon', 'trace']) {
+      const q = quiz(c, s, topic, has); const wrong = q.options.filter((_, n) => n !== q.right);
+      assert.equal(new Set(q.options).size, 3); assert.ok(q.options[q.right]);
+      for (const w of wrong) { assert.ok(![c.victim, ...c.suspects].some((p) => w.includes(p.name)) && !/compartment|berth|pantry|washroom|back door|fuse|tape/i.test(w), w); assert.ok(!c.suspects.some((p) => p.motive === w)); }
+    }
+    assert.equal(quiz(c, c.suspects[0], 'human', has), null);
+  }
+});
+
+test('understanding an answer before the translation gives points once, and the heard lines come back after the case', async (t) => {
+  const { crew, investigate, caseOf, rooms } = await station(t);
+  const [a] = await crew('en-IN'); a.send({ type: 'live', on: false }); await investigate([a]);
+  const c = caseOf(a); const [s, o] = c.suspects; const room = rooms.get(a.code);
+  const put = async (to, topic) => { a.got.length = 0; a.send({ type: 'ask', to, topic }); await a.message('finished', (m) => m.type === 'sent'); return a.got.find((m) => m.type === 'quiz'); };
+  const first = await put(s.id, 'where'); assert.equal(first.options.length, 3); assert.ok(!('right' in first) && first.points === 10);
+  assert.ok(!a.got.some((m) => m.type === 'line' && m.quiz)); assert.ok(a.got.findIndex((m) => m.type === 'line' && m.id === first.id) < a.got.indexOf(first));
+  const right = room.speech.get(first.id).quiz.right; const before = a.state.players[0].score;
+  a.send({ type: 'guess', id: first.id, choice: 7 }); a.send({ type: 'guess', id: first.id, choice: right }); a.send({ type: 'guess', id: first.id, choice: right });
+  assert.equal((await a.message('the result', (m) => m.type === 'guessed')).right, right);
+  await a.until('ten points', () => a.state.players[0].score === before + 10);
+  assert.equal(await put(s.id, 'where'), undefined, 'the same answer is not worth points twice');
+  const next = await put(o.id, 'where'); const score = a.state.players[0].score;
+  a.send({ type: 'live', on: true, ids: [next.id] }); await a.message('the translation', (m) => m.type === 'line' && m.id === next.id && m.text);
+  a.got.length = 0; a.send({ type: 'guess', id: next.id, choice: 0 }); a.send({ type: 'heard', from: s.id });
+  assert.equal(await put(o.id, 'victim'), undefined, 'no bonus while Live translation is on');
+  assert.ok(!a.got.some((m) => m.type === 'guessed' || m.type === 'heard')); assert.equal(a.state.players[0].score, score);
+  a.send({ type: 'accuse', target: c.killer }); await a.phase('reveal');
+  a.send({ type: 'heard', from: s.id }); const heard = await a.message('the heard lines', (m) => m.type === 'heard');
+  assert.ok(heard.lines.length >= 2 && heard.lines.every((l) => l.native && l.text.startsWith('[en]')));
+  a.got.length = 0; a.send({ type: 'phrase', key: `heard:${heard.lines.at(-1).id}` }); a.send({ type: 'phrase', key: 'heard:999' });
+  await a.message('the line again', (m) => m.type === 'phrase' && m.key === `heard:${heard.lines.at(-1).id}`);
 });
 
 test('nobody pretends to be a real person', () => {

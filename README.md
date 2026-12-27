@@ -14,9 +14,10 @@ Walk through the coach, search it, and question five passengers from five differ
 2. **The lights go out.** For six minutes the train is dark. When the lights come back, a passenger is dead.
 3. **Investigate.** You have ten minutes until the next station. A label floats over everything you can use: tap it, and you walk there. Question the five suspects by voice, by typing, or by tapping a question.
 4. **Open the clues.** Every find becomes a clue card. Open it any time, turn the object round, read what it tells you, and ask the people it points to. Note in your notebook who fits. The game never fills that in for you.
-5. **Stuck?** The card at the top asks the next open question. Sharma ji, the ticket examiner, can give you a spoken hint for 10 points, and then takes you there.
-6. **Accuse somebody.** You get one try. Then the case file shows who did it and how the clues prove it.
-7. **Say hello to your neighbours.** Learn six useful phrases in each language you met, such as "How are you?" and "How much is this?". Bulbul says them, you repeat them, and Saaras checks if a speaker of that language would understand you.
+5. **Listen first, translate later.** Before you translate an answer, you can guess what the passenger said: one right meaning, two wrong ones, 10 points. The wrong ones are never about the case.
+6. **Stuck?** The card at the top asks the next open question. Sharma ji, the ticket examiner, can give you a spoken hint for 10 points, and then takes you there.
+7. **Accuse somebody.** You get one try. Then the case file shows who did it and how the clues prove it.
+8. **Say hello to your neighbours.** Hear again what each passenger told you, with its meaning. Then try six useful phrases in their language, such as "How are you?" and "How much is this?". Bulbul says them, you repeat them, and Saaras writes down what it heard to check that it recognised your words.
 
 On a phone the game plays sideways, with the person on one side and your translator on the other. Every button is in the player's language.
 
@@ -30,7 +31,7 @@ On a phone the game plays sideways, with the person on one side and your transla
 
 ## Why it is useful
 
-People who share a train in India often do not share a language. The game makes you listen to five of them, and shows that a phone with Sarvam AI is enough to talk to anybody. Afterwards you can greet your real neighbours in their own language, which is a good New Year resolution. Your phrases are kept on your device, and every ride brings other languages out of ten.
+People who share a train in India often do not share a language. This is a murder mystery you solve by listening to people who speak other Indian languages, and you leave knowing a few phrases of each. It is not a language course. It helps you pick up phrases and get used to hearing other languages, and it shows that a phone with Sarvam AI is enough to talk to people from other states. Your phrases are kept on your device, and every ride brings other languages out of ten.
 
 ![Learning to greet the passengers: tap to listen, hold the microphone to say it yourself](docs/phrases.jpg)
 

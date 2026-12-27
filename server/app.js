@@ -145,6 +145,8 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
         case 'look': return room.look(player, String(msg.thing));
         case 'live': return room.setLive(player, msg.on === true, Array.isArray(msg.ids) ? msg.ids : []);
         case 'hint': return room.hint(player, msg.id ? String(msg.id) : null);
+        case 'guess': return room.guess(player, Number(msg.id), msg.choice);
+        case 'heard': return room.phase === 'reveal' ? room.heardFrom(player, String(msg.from)) : undefined;
         case 'phrase': return room.sayPhrase(player, String(msg.key));
         case 'start': return room.start();
         case 'ready': return room.markReady(player, String(msg.phase));

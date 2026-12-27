@@ -390,6 +390,30 @@ export function questionsFor(c, s, has, asked) {
   return list.filter((x, i) => !(again && i === 1)).sort((a, b) => a.asked - b.asked);
 }
 
+// ---- listening: what did they say? ----
+
+// Things nobody ever says on this train, so a wrong choice can never be mistaken for a clue. The right one is always shown afterwards.
+const NEVER = {
+  where: ['Listening to the cricket score in the next coach', 'Writing a postcard by the window', 'Looking for a lost shoe under the seat', 'Asking a stranger for a phone charger'],
+  truth: ['I told you the truth. I never left my seat.', 'Somebody else is lying, not me.', 'I have nothing more to say to you.'],
+  saw: ['A window was broken.', 'A child was crying.', 'The train had stopped.', 'A dog was barking.'],
+  victim: ['We had a big fight about a cricket match.', 'I lent out my best umbrella and never got it back.', 'I was never invited to the wedding, and it still hurts.', 'My old radio was broken, and nobody said sorry.'],
+};
+const YES = 'Yes, but I did nothing wrong.'; const NO = 'No, that was not me.'; const FORGOT = 'I do not remember.';
+// Three short meanings of an answer, one of them right, or null if this answer is not a good one to guess.
+export function quiz(c, s, topic, has) {
+  const said = answer(c, s, topic, has); let right;
+  if (topic === 'where') right = said.clue === 'truth' ? `I lied. I was ${c.lie.hid}.` : claimOf(c, s).short;
+  else if (topic === 'saw') right = { empty: `${c.person(c.liar).name} was not there.`, ran: 'Somebody ran past in the dark.', quarrel: `${c.victim.name} was quarrelling with somebody.`, truth: `I lied. I was ${c.lie.hid}.` }[said.clue] ?? 'I saw nobody.';
+  else if (topic === 'victim') right = s.motive;
+  else if (topic === 'weapon' || topic === 'trace') right = c.could[topic].includes(s.id) ? YES : NO;
+  else return null;
+  const pool = NEVER[said.clue === 'truth' ? 'truth' : topic];
+  const wrong = pool ? shuffle(pool).slice(0, 2) : [YES, NO, FORGOT].filter((x) => x !== right);
+  const options = shuffle([right, ...wrong]);
+  return { options, right: options.indexOf(right) };
+}
+
 // ---- directions: what to do next ----
 
 // Each step is an open question. The hint behind it says where to go, and Sharma ji gives it for a few points.
