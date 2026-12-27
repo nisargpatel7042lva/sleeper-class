@@ -13,8 +13,10 @@ Walk through the coach, search it, and question five passengers from five differ
 1. **Meet everybody.** The ticket examiner introduces the passengers one by one. Each says hello in the language of their own state. Tap **Live translation** to understand them.
 2. **The lights go out.** For six minutes the train is dark. When the lights come back, a passenger is dead.
 3. **Investigate.** You have ten minutes until the next station. A label floats over everything you can use: tap it, and you walk there. Question the five suspects by voice, by typing, or by tapping a question.
-4. **Open the clues.** Every find becomes a clue card. Open it any time, turn the object round, read what it tells you, and ask the people it points to. A card at the top always suggests what to try next, and can take you there.
-5. **Accuse somebody.** You get one try. Then the case file shows who did it and how the clues prove it.
+4. **Open the clues.** Every find becomes a clue card. Open it any time, turn the object round, read what it tells you, and ask the people it points to. Note in your notebook who fits. The game never fills that in for you.
+5. **Stuck?** The card at the top asks the next open question. Sharma ji, the ticket examiner, can give you a spoken hint for 10 points, and then takes you there.
+6. **Accuse somebody.** You get one try. Then the case file shows who did it and how the clues prove it.
+7. **Say hello to your neighbours.** Learn six useful phrases in each language you met, such as "How are you?" and "How much is this?". Bulbul says them, you repeat them, and Saaras checks if a speaker of that language would understand you.
 
 On a phone the game plays sideways, with the person on one side and your translator on the other. Every button is in the player's language.
 
@@ -24,7 +26,13 @@ On a phone the game plays sideways, with the person on one side and your transla
 
 ![The sleeper coach on a phone held sideways, with labels over the passengers](docs/coach.jpg)
 
-![A clue card: what the body tells you, and where to look next](docs/clue.jpg)
+![A clue card: what the body tells you, and a question to think about](docs/clue.jpg)
+
+## Why it is useful
+
+People who share a train in India often do not share a language. The game makes you listen to five of them, and shows that a phone with Sarvam AI is enough to talk to anybody. Afterwards you can greet your real neighbours in their own language, which is a good New Year resolution. Your phrases are kept on your device, and every ride brings other languages out of ten.
+
+![Learning to greet the passengers: tap to listen, hold the microphone to say it yourself](docs/phrases.jpg)
 
 ### Five storylines, and a new case every ride that can always be solved
 
@@ -42,11 +50,11 @@ The game does not repeat a storyline until you have played the other four. The l
 - **Sarvam 105B writes the story around them:** who the victim was, who the suspects are, and why each of them had a reason. A story that breaks the rules is refused, and a ready-made one is used.
 - **Suspects stick to the case file.** Sarvam first works out what your question is about. The case file then gives the exact answer, and Sarvam says it in that person's own way and language, then translates it into yours. For anything else, they say honestly that they do not know. Asked if they are real, they say that they are AI characters.
 
-Tests build 2,000 random cases over all five storylines and check that exactly one person fits, and follow the suggestion cards through 300 more to check that they always lead to the murderer.
+Tests build 2,000 random cases over all five storylines and check that exactly one person fits, follow the hints through 300 more to check that they always lead to the murderer, and check that a step gives nothing away before you pay for its hint.
 
 Built for the Sarvam Year-End Hackathon, Open Initiative track.
 
-> **Status: day 2.** Online on Vercel, where a Gujarati case was played from boarding to the verdict, past the five-minute limit. All five storylines opened with real Sarvam stories, at phone and laptop size. Voices start 1 to 2 seconds after a question. Not tried yet: real phones.
+> **Status: day 3.** Online on Vercel. Full cases were played from boarding to the verdict in English, Hindi and Gujarati, at laptop and phone size, and all five storylines were opened with real Sarvam stories. Voices start 1 to 2 seconds after a question. All 60 phrases were spoken by Bulbul and recognised by Saaras. The first load is about 6 MB. Not tried yet: real phones.
 
 ## Run it
 
@@ -81,7 +89,9 @@ Vercel's free plan ends every live connection after five minutes, and a ride tak
 | Give the answer in the suspect's language | Sarvam 105B Conversations |
 | Interpret both ways on the detective's phone | Sarvam 105B Conversations |
 | Speak each answer once, in the language you chose to hear, in a woman's or a man's voice | Bulbul v4 Flash |
-| Translate the clue cards and the suggestions | Sarvam 105B Conversations |
+| Say the phrases to learn, slowly | Bulbul v4 Flash |
+| Check how the player says them | Saaras v4 speech to text |
+| Translate the clue cards and the hints | Sarvam 105B Conversations |
 | Translate every button and message of the page, once (`npm run words`) | Sarvam 105B Conversations |
 | Take over if the interpreter fails | Mayura v1 |
 | Decide whether a message is safe to pass on, and check free answers by suspects | Sarvam Prism (Decisions API) |
@@ -117,6 +127,7 @@ The safety check and the translations run at the same time, but nothing is deliv
 - `api/ws.js`: the live part on Vercel
 - `server/sarvam.js`: the Sarvam client, and the mock used in tests
 - `public/app.js`: the screens: chat, notebook, clue cards and map
+- `public/phrases.js`: the phrases to learn, and how two spoken sentences are compared
 - `public/scene/scenes.js`: where the body and the clues are in each storyline
 - `public/scene/`: the 3D coach, the people and the countryside, with [three.js](https://threejs.org) and no build step
 - `public/sound.js`: the train sounds, made in the browser

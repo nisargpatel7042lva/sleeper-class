@@ -16,7 +16,7 @@ A short question like "really?", "why?" or "are you sure?" is about the same top
   return Object.hasOwn(topics, key) ? key : 'chat';
 }
 
-const speech = (s, lang) => `You are the voice of ${s.name}, ${s.role}, ${s.look}, a suspect in a murder mystery game on an Indian night train. ${s.name} is a ${s.gender === 'female' ? 'woman' : 'man'} and speaks about ${s.gender === 'female' ? 'herself' : 'himself'} that way. Manner: ${s.manner}.
+const speech = (s, lang, part = 'a suspect in a murder mystery game on an Indian night train') => `You are the voice of ${s.name}, ${s.role}, ${part}. ${s.name} is a ${s.gender === 'female' ? 'woman' : 'man'} and speaks about ${s.gender === 'female' ? 'herself' : 'himself'} that way. Manner: ${s.manner}.
 Write in ${LANGUAGES[lang].name}, in ${LANGUAGES[lang].name} script, the way people really talk: simple, everyday spoken words. Write people's names in ${LANGUAGES[lang].name} script too. Reply with only the spoken words: no quotation marks, no stage directions.`;
 
 // Says something from the case file. `script` is the exact content, in English.
@@ -26,15 +26,25 @@ const listener = (voice) => (voice ? ` The detective is a ${voice === 'female' ?
 export async function perform(sarvam, s, script, question, lang, voice) {
   const system = `${speech(s, lang)}${listener(voice)}
 
-The user gives you what ${s.name} says, in English, and sometimes the question before it. Say that in ${LANGUAGES[lang].name}. Keep every fact, name, number and place exactly. Do not add any new fact, person, object or place, and do not leave anything out. You may add at most three words of feeling that suit the manner.`;
+The user gives you what ${s.name} says, in English, and sometimes the question before it. Say that in ${LANGUAGES[lang].name}. Keep every fact, name, number and place exactly. Do not add any new fact, person, object or place, and do not leave anything out. You may add one small word of feeling that suits the manner, like "oh" or "look", but never a statement of your own.`;
   const out = await sarvam.chat(system, `${question ? `Question: ${question}\n` : ''}Answer: ${script}`, { temperature: 0.3, max_tokens: 700 }).catch(() => '');
+  if (looksTranslated(out, script, lang)) return out;
+  return sarvam.translate(script, 'en-IN', lang, s.gender);
+}
+
+// The hello at the start of the journey. Nobody knows yet that anything bad will happen.
+export async function greet(sarvam, s, script, lang) {
+  const system = `${speech({ ...s, manner: 'friendly and relaxed' }, lang, 'a passenger who has just sat down on an Indian night train')}
+
+It is a normal, quiet evening, and a stranger has said hello. The user gives you what ${s.name} answers, in English. Say exactly that in ${LANGUAGES[lang].name}: every name, place and fact, and nothing else. No fear, no worry, no age, no clothes, no comment.`;
+  const out = await sarvam.chat(system, script, { temperature: 0.2, max_tokens: 500 }).catch(() => '');
   if (looksTranslated(out, script, lang)) return out;
   return sarvam.translate(script, 'en-IN', lang, s.gender);
 }
 
 // Small talk, where the case file has nothing to say.
 export async function chat(sarvam, c, s, question, lang, recent, voice) {
-  const facts = [answer(c, s, 'self', new Set()).say, s.motive, claimOf(c, s).say];
+  const facts = [answer(c, s, 'self', new Set()).say, s.motive, claimOf(c, s).say, `${s.name} looks like this: ${s.look}.`];
   const system = `${speech(s, lang)}${listener(voice)}
 
 What ${s.name} knows:

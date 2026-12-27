@@ -197,7 +197,7 @@ export class Stage {
   attract() {
     for (const p of this.people.values()) p.remove(); this.people.clear(); this.cast = null; if (this.coach.sheet) this.coach.sheet.visible = false;
     for (const [i, [name, gender, seat]] of [['Male_Adult_15', 'male', '4a'], ['Female_Adult_05', 'female', '4b'], ['Business_Male_04', 'male', '3b']].entries()) {
-      const at = seatOf(seat); const p = new Person(this.scene, { id: `guest${i}`, model: name, gender, pose: 'sit' }); p.root.position.set(at.x, 0, at.z); p.root.rotation.y = at.r; this.people.set(p.id, p);
+      const at = seatOf(seat); const p = new Person(this.scene, { id: `guest${i}`, model: name, gender, pose: 'sit', level: 'low' }); p.root.position.set(at.x, 0, at.z); p.root.rotation.y = at.r; this.people.set(p.id, p);
     }
     this.leaveFocus(); this.phase = 'lobby'; this.time('dusk'); this.world.goal = TIMES.night; this.world.settle(); this.speed = 14; this.still = true; Object.assign(this.me, { x: bayX(4) + 0.3, z: 0.72, r: Math.PI + 0.62, pitch: -0.1 }); this.aim = null; this.route = null; this.idling = true;
   }

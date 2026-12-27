@@ -6,7 +6,8 @@ import { WebSocket } from 'ws';
 import { createApp } from '../server/app.js';
 import { serveFile } from '../server/files.js';
 import { LANGUAGES } from '../server/languages.js';
-import { THINGS, answer, applyStory, clueCards, leads, plot, questionsFor, solution, topicsFor } from '../server/mystery.js';
+import { MEANS, PHRASES, likeness } from '../public/phrases.js';
+import { THINGS, answer, applyStory, clueCards, covered, leads, plot, questionsFor, solution, topicsFor } from '../server/mystery.js';
 import { createMockSarvam, createSarvam, languageOf } from '../server/sarvam.js';
 import { createSeal } from '../server/seal.js';
 import { ALIBIS, LIES, PAPERS, SPOTS, STORIES } from '../server/stories.js';
@@ -128,6 +129,38 @@ test('following the directions always solves the case', () => {
     for (const id of has) for (const k of ['weapon', 'trace']) if (cards[id].proves?.[k]) left = both(left, cards[id].proves[k]);
     assert.deepEqual(left, [c.killer], 'what was found points to one person');
   }
+});
+
+test('a step gives nothing away until the detective pays for the hint', () => {
+  for (let i = 0; i < 100; i++) {
+    const c = plot(); const has = new Set(THINGS); has.delete('secret'); for (const id of ['pair', 'empty', 'ran', 'quarrel']) has.add(id);
+    const liar = c.person(c.liar).name;
+    for (const now of [has, new Set([...has, 'secret']), new Set([...has, 'truth'])]) for (const l of leads(c, now, 5)) {
+      const shown = covered(l, new Set()); const paid = covered(l, new Set([l.id]));
+      assert.ok(shown.text && !shown.open && !shown.why && paid.open && paid.why);
+      assert.ok(shown.where === null || l.id === 'accuse'); assert.ok(!shown.text.includes(liar) && !shown.text.includes(c.lie.at) && !shown.text.includes(c.person(c.killer).name));
+      if (l.id === 'accuse') assert.ok(!paid.text.includes(c.lie.at) && !paid.text.includes(c.person(c.killer).name));
+    }
+    assert.ok(leads(c, new Set(), 0).slice(0, 2).every((l) => covered(l, new Set()).open), 'the first steps are free');
+    // Feelings and suspicions sound the same from everybody, so they never point to the murderer.
+    for (const s of c.suspects) for (const topic of ['feel', 'suspect']) { const { say, clue } = answer(c, s, topic, now0); assert.ok(say && !clue); assert.ok(topicsFor(c, s, now0)[topic]); }
+  }
+});
+const now0 = new Set();
+
+test('a hint costs ten points once, and the passenger phrases can be practised', async (t) => {
+  const { crew, investigate } = await station(t);
+  const [a] = await crew('en-IN'); await investigate([a]);
+  a.send({ type: 'look', thing: 'body' }); a.send({ type: 'look', thing: 'bin' }); a.send({ type: 'look', thing: 'fuse' });
+  await a.until('three clues', () => a.state.clues.length === 3 && a.state.players[0].score === 15);
+  const step = a.state.leads.find((l) => !l.open); assert.ok(step && step.where === null);
+  a.send({ type: 'hint', id: step.id }); await a.until('the hint', () => a.state.leads.find((l) => l.id === step.id)?.open);
+  assert.equal(a.state.players[0].score, 5);
+  a.send({ type: 'hint', id: step.id }); a.send({ type: 'hint', id: 'nonsense' }); a.send({ type: 'phrase', key: 'ta-IN:0' }); a.send({ type: 'phrase', key: 'toString:0' });
+  assert.equal((await a.message('phrase', (m) => m.type === 'phrase')).key, 'ta-IN:0');
+  assert.equal(a.state.players[0].score, 5);
+  for (const list of Object.values(PHRASES)) assert.equal(list.length, MEANS.length);
+  assert.ok(likeness('வணக்கம்!', 'வணக்கம்') === 1 && likeness('நன்றி', 'வணக்கம்') < 0.4 && likeness('', 'x') === 0);
 });
 
 test('nobody pretends to be a real person', () => {

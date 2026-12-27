@@ -70,7 +70,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
     const joined = () => send({ type: 'joined', code: room.code, token: player.token, you: player.id, seq: player.seq });
 
     async function talk(input, to) {
-      const me = player; const result = await (to ? room.ask(me, to, input) : room.say(me, input));
+      const me = player; const result = await (to?.startsWith('phrase:') && input.audio ? room.practise(me, to.slice(7), input) : to ? room.ask(me, to, input) : room.say(me, input));
       if (result.error) me.send({ type: 'problem', text: result.error });
       me.send({ type: 'sent' });
     }
@@ -144,7 +144,8 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
         case 'ask': return talk({ topic: String(msg.topic) }, String(msg.to));
         case 'look': return room.look(player, String(msg.thing));
         case 'live': return room.setLive(player, msg.on === true, Array.isArray(msg.ids) ? msg.ids : []);
-        case 'hint': return room.hint(player);
+        case 'hint': return room.hint(player, msg.id ? String(msg.id) : null);
+        case 'phrase': return room.sayPhrase(player, String(msg.key));
         case 'start': return room.start();
         case 'ready': return room.markReady(player, String(msg.phase));
         case 'accuse': return room.vote(player, String(msg.target));

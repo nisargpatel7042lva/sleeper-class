@@ -22,7 +22,8 @@ async function animations(gender) {
 const a = new THREE.Vector3(); const b = new THREE.Vector3(); const q = new THREE.Quaternion(); const q2 = new THREE.Quaternion(); const e = new THREE.Euler();
 
 export class Person {
-  constructor(scene, { id, model: name, gender, pose = 'stand' }) {
+  constructor(scene, { id, model: name, gender, pose = 'stand', level = LEVEL }) {
+    this.detail = level;
     this.root = new THREE.Group(); this.root.userData.person = id; scene.add(this.root);
     this.id = id; this.name = name; this.gender = gender; this.pose = pose;
     this.level = 0; this.blink = 2 + Math.random() * 3; this.gaze = null; this.turnTo = null; this.head = { yaw: 0, pitch: 0 };
@@ -30,7 +31,7 @@ export class Person {
   }
 
   async load() {
-    const [file, all] = await Promise.all([model(`people/${this.name}.${this.name === 'Medical_Female_02' ? 'mid' : LEVEL}`), animations(this.gender)]);
+    const [file, all] = await Promise.all([model(`people/${this.name}.${this.name === 'Medical_Female_02' ? 'mid' : this.detail}`), animations(this.gender)]);
     if (this.gone) return;
     const body = this.body = clone(file.scene);
     this.root.add(body);

@@ -204,7 +204,7 @@ ${c.suspects.map((s, i) => `${i + 1}. ${s.name}, ${s.look}${s.id === c.killer ? 
 
 Rules:
 - "who" is the position of the victim in that world, like "the owner of a famous dance school". No name, no age, no clothes.
-- "nature" shows why people disliked the victim.
+- "nature" shows why people disliked the victim. It completes the sentence "People say that ${c.victim.he} is ...", so it starts with an adjective, like "rich, greedy and rude to everyone". It has no verb such as gave, took or treats.
 - "role" is a real job in that world that fits how the person looks. All five are different, and each starts with "a", "an" or "the". Do not describe clothes or looks. Somebody in a doctor's coat is a doctor. Somebody in a constable's uniform is a constable.
 - "motive" is a serious wrong that would make anybody angry: a stolen idea, lost savings, a lost job, a broken promise, a ruined name. It is different for each person.
 - "truth" is the secret crime of the murderer, which the victim had discovered. It starts with "had" or "was" and fits the job of the murderer.
@@ -222,6 +222,8 @@ export function applyStory(c, raw) {
   try { s = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { return false; }
   const ok = (text, max) => typeof text === 'string' && text.trim().length > 3 && text.length <= max && /^[\x20-\x7e\u2018-\u201d\u2013\u2014]+$/.test(text);
   if (!ok(s.title, 60) || !ok(s.who, 130) || !ok(s.nature, 130) || !ok(s.truth, 200) || !ok(s.diary, 260)) return false;
+  // It is spoken as "People say that he is …", so "gave no praise" or "cheats everyone" would be wrong.
+  if (/^(he|she|they|people|is|was|were|has|had|never|always|would|could|did|gave|took|made|paid|kept|stole|broke|left|said|told|got|\w*[^su\s]s)\b/i.test(s.nature.trim())) return false;
   if (!Array.isArray(s.suspects) || s.suspects.length !== 5) return false;
   const names = c.suspects.map((p) => p.name.replace(/^(Dr|Constable) /, ''));
   if (c.victim.name.split(' ').some((part) => s.who.includes(part)) || /\d|\b(coat|shirt|kurta|bald)\b/i.test(s.who)) return false;
@@ -268,15 +270,15 @@ export function clueCards(c) {
     body: { title: 'The body', text: fill(kind.body(v, w, c.trace), v), means: kind.bodyMeans, icon: 'body' },
     diary: { title: paper.title, text: `${paper.intro(v)} "${c.diary}"`, means: 'So the murderer had a secret to hide.', icon: paper.model },
     bin: { title: kind.bin.title(bare(w.name)), text: kind.bin.text(w), means: kind.bin.means, icon: w.model },
-    register: { title: kind.register.title, text: kind.register.text(two(c.could.weapon), w), means: 'The murderer is one of these two.', about: c.could.weapon, icon: kind.register.icon, proves: { weapon: c.could.weapon } },
-    luggage: { title: kind.luggage.title(bare(c.trace.name)), text: `${kind.luggage.text} Only two people ${c.trace.fits}: ${two(c.could.trace)}.`, means: 'The murderer is one of these two.', about: c.could.trace, icon: kind.luggage.icon, proves: { trace: c.could.trace } },
-    fuse: { title: alibi.title, text: alibi.text(n(c.helper)), means: `${n(c.helper)} cannot be the murderer.`, about: [c.helper], icon: alibi.icon, proves: { clear: [c.helper] } },
-    secret: { title: `Found: ${c.secret.name}`, text: `${c.secret.name} was dropped ${SPOTS[c.lie.spot].near}. ${liar}'s name is on it. What was ${liar} doing there?`, means: `${liar} did not tell you the truth. Ask again.`, about: [c.liar], icon: c.secret.model, proves: { doubt: [c.liar] } },
-    pair: { title: 'Two people who were together', text: `${n(c.pair[0])} and ${n(c.pair[1])} were together in compartment ${c.person(c.pair[0]).bay} all through the dark. Neither of them left.`, means: 'Neither of them can be the murderer.', about: c.pair, icon: 'person', proves: { clear: c.pair } },
-    empty: { title: fib.title, text: fib.card(bay, n(c.pair[0]), liar), means: `Ask ${liar} again: where were you really?`, about: [c.pair[0], c.liar], icon: 'person', proves: { doubt: [c.liar] } },
+    register: { title: kind.register.title, text: kind.register.text(two(c.could.weapon), w), means: 'Remember both names. What do they say about it?', about: c.could.weapon, icon: kind.register.icon, proves: { weapon: c.could.weapon } },
+    luggage: { title: kind.luggage.title(bare(c.trace.name)), text: `${kind.luggage.text} Only two people ${c.trace.fits}: ${two(c.could.trace)}.`, means: 'Remember both names. What do they say about it?', about: c.could.trace, icon: kind.luggage.icon, proves: { trace: c.could.trace } },
+    fuse: { title: alibi.title, text: alibi.text(n(c.helper)), means: `What does this tell you about ${n(c.helper)}?`, about: [c.helper], icon: alibi.icon, proves: { clear: [c.helper] } },
+    secret: { title: `Found: ${c.secret.name}`, text: `${c.secret.name} was dropped ${SPOTS[c.lie.spot].near}. ${liar}'s name is on it. What was ${liar} doing there?`, means: `Does that fit what ${liar} told you?`, about: [c.liar], icon: c.secret.model, proves: { doubt: [c.liar] } },
+    pair: { title: 'Two people who were together', text: `${n(c.pair[0])} and ${n(c.pair[1])} were together in compartment ${c.person(c.pair[0]).bay} all through the dark. Neither of them left.`, means: 'Is there any reason to doubt them?', about: c.pair, icon: 'person', proves: { clear: c.pair } },
+    empty: { title: fib.title, text: fib.card(bay, n(c.pair[0]), liar), means: `So where was ${liar} really?`, about: [c.pair[0], c.liar], icon: 'person', proves: { doubt: [c.liar] } },
     ran: { title: kind.ran.title, text: kind.ran.card(n(c.pair[1])), means: kind.ran.means, about: [c.pair[1]], icon: 'person' },
     quarrel: { title: 'A quarrel', text: fill(QUARRELS[c.quarrel].card(n(c.helper), v), v), means: `${v.name} had found out something. ${paper.name} may say what.`, about: [c.helper], icon: 'person' },
-    truth: { title: `Nobody was ${c.lie.at}`, text: `${liar} was really ${c.lie.hid}, and saw nobody else there. So somebody is lying about being ${c.lie.at}.`, means: `Who told you: "${c.lie.short}"? That person lied.`, about: [c.liar], icon: 'person', proves: { clear: [c.liar] } },
+    truth: { title: `Nobody was ${c.lie.at}`, text: `${liar} was really ${c.lie.hid}, and saw nobody else there.`, means: `Did anybody else tell you that they were ${c.lie.at}?`, about: [c.liar], icon: 'person', proves: { clear: [c.liar] } },
   };
   for (const k of Object.values(cards)) { k.title = capital(k.title); k.text = capital(k.text); k.means = capital(k.means); }
   for (const k of Object.values(cards)) k.about = seated(k.about ?? []);
@@ -335,6 +337,12 @@ export function answer(c, s, topic, has) {
       if (c.pair.includes(s.id) && c.pair.includes(o.id)) return answer(c, s, 'where', has);
       return { say: `${o.name} is ${o.role}. ${v.name} made life hard for all of us, and for ${o.name} too. Ask ${o.gender === 'female' ? 'her' : 'him'} where ${o.gender === 'female' ? 'she' : 'he'} was in the dark.` };
     }
+    // Everybody feels the same and suspects somebody, so neither answer says anything about who did it.
+    case 'feel': return { say: [`Yes, I am afraid. ${v.name} was killed only a few steps from my seat.`, 'I am shocked. I will not close my eyes tonight. Would you?', 'My hands are shaking. A murderer is on this train with us, and all the doors are locked.'][c.suspects.indexOf(s) % 3] };
+    case 'suspect': {
+      const o = c.suspects[(c.suspects.indexOf(s) + 1) % 5]; const [he, him] = o.gender === 'female' ? ['she', 'her'] : ['he', 'him'];
+      return { say: `I do not know who did it, and I will not blame anybody without proof. But ${o.name} was angry with ${v.name} too. Ask ${him} what ${he} thought of ${v.him}.` };
+    }
     case 'accuse':
       if (caught && !has.has('truth')) return answer(c, s, 'where', has);
       return { say: isKiller ? `Me? No! I had my problems with ${v.name}, but I am not a murderer. Show me your proof.` : `No! I did not kill ${v.him}. You are wasting your time with me while the murderer is still on this train.` };
@@ -350,7 +358,9 @@ export function topicsFor(c, s, has) {
     victim: `how they knew the victim ${c.victim.name}, what they thought of ${c.victim.him}, whether they had a reason, quarrel or anger`,
     self: 'who they are, their name, their work, why they are travelling',
     human: 'whether they are a real person, a human, a robot, a computer or an AI',
-    accuse: 'telling them that they are the murderer, or asking if they did it',
+    accuse: `the detective says that ${s.name} is the murderer, or asks whether ${s.name} did it ("Did you kill him?", "It was you!")`,
+    suspect: 'whom they suspect, who the murderer might be, or why somebody would do this, when no passenger is named ("Who do you think killed him?")',
+    feel: 'how they feel now: whether they are afraid, nervous, sad, angry, tired or hiding a feeling ("Are you scared? You look nervous.")',
     weapon: `${has.has('bin') ? `${c.weapon.name}, ` : ''}the murder weapon, or ${STORIES[c.story].register.topic}`,
   };
   if (has.has('body')) list.trace = `${c.trace.name}, ${STORIES[c.story].traceTopic}, or whether that is theirs`;
@@ -382,28 +392,33 @@ export function questionsFor(c, s, has, asked) {
 
 // ---- directions: what to do next ----
 
+// Each step is an open question. The hint behind it says where to go, and Sharma ji gives it for a few points.
+// The first two steps are free, so that everybody learns how the game works.
 export function leads(c, has, claims) {
   const n = (id) => c.person(id).name;
   const kind = STORIES[c.story]; const alibi = ALIBIS[c.proof];
   const witness = c.suspects.find((s) => { const { clue } = answer(c, s, 'saw', has); return clue && !has.has(clue); });
   const solved = has.has('truth') && (has.has('register') || has.has('luggage'));
   const all = [
-    { id: 'body', where: 'body', text: `Look at the body ${kind.at}.`, why: 'The murderer may have left something behind.', done: has.has('body') },
-    { id: 'claims', count: `${claims}/5`, text: 'Ask all five where they were in the dark.', why: 'Two of them will lie to you.', done: claims >= 5 },
-    { id: 'saw', where: witness?.id, text: 'Ask people what they saw or heard.', why: 'Somebody noticed that a person was missing. Somebody else heard a noise.', done: !witness },
-    { id: 'fuse', where: 'fuse', text: alibi.look, why: alibi.why, done: has.has('fuse') },
-    { id: 'bin', where: 'bin', text: kind.bin.look, why: kind.bin.why, done: has.has('bin') },
-    { id: 'register', where: 'register', text: kind.register.look, why: kind.register.why, done: has.has('register'), after: has.has('bin') },
-    { id: 'luggage', where: 'luggage', text: kind.luggage.look(c.trace.name), why: kind.luggage.why, done: has.has('luggage'), after: has.has('body') },
-    { id: 'secret', where: 'secret', text: SPOTS[c.lie.spot].look, why: 'Somebody was hiding there.', done: has.has('secret'), after: has.has('empty') || claims >= 3 },
-    { id: 'liar', where: c.liar, text: `Ask ${n(c.liar)} again: where were you really?`, why: `What ${n(c.liar)} told you cannot be true.`, done: has.has('truth'), after: has.has('empty') || has.has('secret') },
-    { id: 'diary', where: 'diary', text: `Read ${PAPERS[c.paper].name} in compartment 2.`, why: 'It may tell you why.', done: has.has('diary'), after: has.has('quarrel') || has.has('body') },
-    { id: 'accuse', where: 'accuse', text: `Open your notebook. Who said they were ${c.lie.at}?`, why: 'The murderer lied about that, had the weapon and left a mark. Only one person fits all three.', done: false, after: solved },
+    { id: 'body', free: true, where: 'body', text: `Look at the body ${kind.at}.`, why: 'The murderer may have left something behind.', done: has.has('body') },
+    { id: 'claims', free: true, count: `${claims}/5`, text: 'Ask all five where they were in the dark.', why: 'Not everybody will tell you the truth.', done: claims >= 5 },
+    { id: 'saw', ask: 'Did anybody notice something in the dark?', where: witness?.id, text: 'Ask people what they saw or heard.', why: `${witness?.name} noticed something.`, done: !witness },
+    { id: 'fuse', ask: 'Can anybody prove where they were?', where: 'fuse', text: alibi.look, why: alibi.why, done: has.has('fuse') },
+    { id: 'bin', ask: 'What was the murder weapon, and where is it now?', where: 'bin', text: kind.bin.look, why: kind.bin.why, done: has.has('bin') },
+    { id: 'register', ask: `Who could have taken ${c.weapon.name}?`, where: 'register', text: kind.register.look, why: kind.register.why, done: has.has('register'), after: has.has('bin') },
+    { id: 'luggage', ask: `Who does this clue point to: ${c.trace.name}?`, where: 'luggage', text: kind.luggage.look(c.trace.name), why: kind.luggage.why, done: has.has('luggage'), after: has.has('body') },
+    { id: 'secret', ask: 'Was somebody hiding on this train?', where: 'secret', text: SPOTS[c.lie.spot].look, why: 'Somebody was hiding there.', done: has.has('secret'), after: has.has('empty') || claims >= 3 },
+    { id: 'liar', ask: 'Whose story cannot be true?', where: c.liar, text: `Ask ${n(c.liar)} again: where were you really?`, why: `What ${n(c.liar)} told you cannot be true.`, done: has.has('truth'), after: has.has('empty') || has.has('secret') },
+    { id: 'diary', ask: `Why did ${c.victim.name} have to die?`, where: 'diary', text: `Read ${PAPERS[c.paper].name} in compartment 2.`, why: 'It may tell you why.', done: has.has('diary'), after: has.has('quarrel') || has.has('body') },
+    { id: 'accuse', ask: 'You have seen enough to name the murderer. Who was it?', where: 'accuse', text: 'Read again what each of the five told you. Can all of it be true?', why: 'The murderer had the chance, left something behind, and was not where they said.', done: false, after: solved },
   ];
   const open = all.filter((l) => !l.done && l.after !== false);
   if (solved) open.sort((a, b) => (b.id === 'accuse') - (a.id === 'accuse'));
-  return open.slice(0, 3).map(({ id, where, text, why, count }) => ({ id, where: where ?? null, text, why, count }));
+  return open.slice(0, 3).map(({ id, free = false, ask, where, text, why, count }) => ({ id, free, ask, where: where ?? null, text, why, count }));
 }
+// What the detective sees of a step before the hint.
+export const covered = (l, hinted) => (l.free || hinted.has(l.id) ? { id: l.id, open: true, where: l.where, text: l.text, why: l.why, count: l.count } : { id: l.id, open: false, where: l.id === 'accuse' ? 'accuse' : null, text: l.ask, why: '' });
+export const secretOpen = (has, claims) => has.has('empty') || has.has('secret') || claims >= 3;
 
 // ---- the ending ----
 
