@@ -57,11 +57,11 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-column
 #clock { font: 400 25px/1 var(--head); font-variant-numeric: tabular-nums; } .late #clock { color: #ff9b86; }
 /* The line to the next station: the train itself, seen from the side, running through the night. */
 .line { position: relative; height: 92px; overflow: hidden; padding: 6px 13px !important; background: #0b1626 !important; box-shadow: inset 0 0 0 1px #cfe0d826; } .line-text { position: relative; z-index: 2; text-shadow: 0 1px 5px #000, 0 0 2px #000; }
-.view { --tall: 41px; position: absolute; inset: 0; background: linear-gradient(#0a1424, #1a3049 58%, #3a4c5c 80%); } .view::before { content: ''; position: absolute; left: 47%; top: 11px; width: 13px; height: 13px; border-radius: 50%; background: #f5eccf; box-shadow: 0 0 16px 5px #f5eccf40; }
-.view i { position: absolute; inset: 0; background-repeat: repeat-x; background-position: 0 100%; animation: pass linear infinite; } @keyframes pass { to { background-position-x: calc(-1 * var(--tile)); } }
+.view { container-type: inline-size; --tall: 41px; position: absolute; inset: 0; background: linear-gradient(#0a1424, #1a3049 58%, #3a4c5c 80%); } .view::before { content: ''; position: absolute; left: 47%; top: 11px; width: 13px; height: 13px; border-radius: 50%; background: #f5eccf; box-shadow: 0 0 16px 5px #f5eccf40; }
+.view i { position: absolute; inset: 0 calc(-1 * var(--tile)) 0 0; background-repeat: repeat-x; background-position: 0 100%; animation: pass linear infinite; will-change: transform; } @keyframes pass { to { transform: translateX(calc(-1 * var(--tile))); } }
 .view .far { --tile: 480px; background-image: url(/pictures/hills.svg); background-size: 480px 60px; background-position-y: calc(100% - 8px); animation-duration: 60s; } .view .near { --tile: 360px; background-image: url(/pictures/trees.svg); background-size: 360px 60px; background-position-y: calc(100% - 7px); animation-duration: 11s; }
 .view .ground { --tile: 64px; top: auto; height: 11px; background-image: url(/pictures/track.svg); background-size: 64px 11px; animation-duration: 0.55s; } .view .wires { --tile: 150px; background-image: url(/pictures/wires.svg); background-size: 150px 62px; background-position-y: calc(100% - 5px); animation-duration: 1.6s; }
-.train { position: absolute; height: var(--tall); max-width: none; bottom: 5px; left: calc(42% + var(--done, 0) * 45%); translate: -100% 0; transition: left 0.6s linear; animation: sway 0.55s infinite alternate ease-in-out; } @keyframes sway { to { transform: translateY(0.5px); } }
+.train { position: absolute; height: var(--tall); max-width: none; bottom: 5px; left: 42%; translate: calc(var(--done, 0) * 45cqw - 100%) 0; transition: translate 0.6s linear; will-change: transform, translate; animation: sway 0.55s infinite alternate ease-in-out; } @keyframes sway { to { transform: translateY(0.5px); } }
 .train + * { z-index: 1; } .station { position: absolute; right: 0; bottom: 4px; width: 50px; height: 56px; background: url(/pictures/station.svg) 100% 100% / contain no-repeat; }
 .still .view i, .still .train { animation-play-state: paused; } .late .view { box-shadow: inset 0 0 0 2px #ff9b86; }
 .tools { display: flex; gap: 8px; }
@@ -77,8 +77,8 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-column
 /* labels that float over people and things */
 .marks-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none !important; }
 .mark { position: absolute; left: 0; top: 0; pointer-events: auto; display: flex; align-items: center; gap: 6px; min-width: 40px; min-height: 40px; justify-content: center; padding: 0 9px; border-radius: 20px; background: #0c1f1be6; color: var(--cream); border: 2px solid #f0b43c; font-weight: 800; font-size: 15.5px; white-space: nowrap; will-change: transform; } .mark svg { width: 19px; height: 19px; color: var(--amber); } .mark:hover, .mark.active { background: var(--cream); color: var(--ink); } .mark:hover svg, .mark.active svg { color: var(--red); }
-.mark.done { border-color: #7f9d93; font-weight: 600; opacity: 0.85; } .mark.done svg { color: #8ef0b5; } .mark.next { background: var(--red); border-color: #fff; color: #fff; box-shadow: 0 0 0 0 #ff5a4c; animation: beacon 1.6s infinite; } .mark.next svg { color: #fff; } .mark kbd { font: 800 13px var(--body); border: 1.5px solid currentColor; border-radius: 4px; padding: 0 6px; }
-@keyframes beacon { 70%, 100% { box-shadow: 0 0 0 16px #ff5a4c00; } }
+.mark.done { border-color: #7f9d93; font-weight: 600; opacity: 0.85; } .mark.done svg { color: #8ef0b5; } .mark.next { background: var(--red); border-color: #fff; color: #fff; } .mark.next::after { content: ''; position: absolute; inset: -2px; border-radius: inherit; box-shadow: 0 0 0 3px #ff5a4c; animation: beacon 1.6s infinite; will-change: transform, opacity; } .mark.next svg { color: #fff; } .mark kbd { font: 800 13px var(--body); border: 1.5px solid currentColor; border-radius: 4px; padding: 0 6px; }
+@keyframes beacon { 70%, 100% { transform: scale(1.16, 1.6); opacity: 0; } }
 .toasts { position: absolute; left: 50%; top: calc(92px + var(--safe-t)); transform: translateX(-50%); display: grid; gap: 8px; justify-items: center; width: min(420px, 90vw); z-index: 5; }
 .toast { pointer-events: auto; background: var(--paper); color: var(--ink); border-radius: 5px; padding: 9px 16px; font-weight: 600; display: flex; gap: 10px; align-items: center; box-shadow: 0 8px 24px #0008; animation: drop 0.3s ease-out; } .toast img { width: 34px; height: 34px; object-fit: contain; } button.toast:hover { background: #fff6e6; }
 @keyframes drop { from { transform: translateY(-16px); opacity: 0; } }
@@ -99,6 +99,8 @@ fieldset { border: 0; margin: 0; padding: 0; display: grid; grid-template-column
 .live { background: var(--red) !important; color: #fff !important; }
 .stick { display: none; width: 112px; height: 112px; border-radius: 50%; background: #0c1f1b99; border: 2px solid #cfe0d855; position: absolute; left: 0; bottom: 72px; touch-action: none; } .stick i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%; background: #fbf3e3cc; pointer-events: none; }
 @media (pointer: coarse) { .stick { display: block; } .round { display: grid; } }
+/* A small screen stays calm: the stick is faint until you touch it, dragging turns you round, and the map strip shows people, not signs. */
+@media (pointer: coarse) and (max-height: 520px) { .stick { opacity: 0.45; transition: opacity 0.2s; } .stick:active { opacity: 1; } .foot .round { display: none; } .plan button:not(.here) .who > svg { visibility: hidden; } .plan .goal { animation: none; } }
 
 /* ---- questioning somebody ---- */
 .chat { position: absolute; right: 14px; bottom: calc(14px + var(--safe-b)); top: calc(76px + var(--safe-t)); width: min(430px, 42vw); display: flex; flex-direction: column; justify-content: flex-end; }

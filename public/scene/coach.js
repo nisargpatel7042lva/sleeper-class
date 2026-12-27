@@ -1,6 +1,6 @@
 // The coach. x runs along the train: the back door is at -x, the ticket examiner and the fuse box at +x.
 // Windows of the four compartments are at -z, the side berths at +z, the aisle in between.
-import { THREE, Builder, isPhone, model, picture, surface, v } from './kit.js';
+import { THREE, Builder, isPhone, model, picture, surface, v, warm } from './kit.js';
 import { made } from './made.js';
 import { SCENES, SPOTS, bayX, clues } from './scenes.js';
 export { bayX };
@@ -48,7 +48,7 @@ export class Coach {
       dark: new THREE.MeshStandardMaterial({ color: '#23282b', roughness: 0.55, metalness: 0.5 }),
       red: new THREE.MeshStandardMaterial({ color: '#b3211c', roughness: 0.4, metalness: 0.2 }),
       sheet: surface('leather_white', { photo: false, color: '#d8d6cd', rough: 1.3, metal: 0, bump: 0.5 }),
-      glass: new THREE.MeshPhysicalMaterial({ color: '#8fa6b8', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.07, envMapIntensity: 0.5 }),
+      glass: new THREE.MeshStandardMaterial({ color: '#8fa6b8', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.07, envMapIntensity: 0.5 }),
       tube: new THREE.MeshBasicMaterial({ color: '#ffffff' }),
     };
     for (const [k, x] of Object.entries(m)) x.name = k;
@@ -285,8 +285,9 @@ export class Coach {
     o.position.sub(new THREE.Vector3(mid.x, b.min.y, mid.z));
     holder.position.set(x, y, z); holder.rotation.y = turn; if (squash) holder.scale.y = squash;
     holder.traverse((c) => { if (c.isMesh) { c.castShadow = !isPhone || Boolean(key); c.receiveShadow = true; } });
-    this.root.add(holder);
+    await warm(holder); this.root.add(holder);
     if (key) this.named[key] = holder;
+    (this.small ??= new Set()).add(holder);
     return holder;
   }
 
@@ -353,5 +354,8 @@ export class Coach {
   }
 
   // `on` is 1 when the lights work and 0 in the blackout.
+  // On a phone, small things far down the coach are left out.
+  near(x) { for (const h of this.small ?? []) { if (h.parent !== this.root) this.small.delete(h); else h.children[0].visible = Math.abs(h.position.x - x) < 5.5; } }
+
   light(on) { this.materials.tube.color.setRGB(1, 0.97, 0.9).multiplyScalar(0.02 + on * 2.6); }
 }

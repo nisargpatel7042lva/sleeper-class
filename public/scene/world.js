@@ -1,5 +1,5 @@
 // The countryside, the station and the sky. The train stands still and all of this moves past it.
-import { THREE, bake, ball, box, clamp, glow, limb, mesh, mix, paint, picture, seeded, tube, v } from './kit.js';
+import { THREE, bake, ball, box, clamp, glow, isPhone, limb, mesh, mix, paint, picture, seeded, tube, v } from './kit.js';
 
 const RAIL = -1.25; // height of the ground below the coach floor
 const CHUNK = 84;
@@ -60,12 +60,12 @@ const props = {
 
 function chunk(seed) {
   const r = seeded(seed); const g = new THREE.Group();
-  const scatter = (count, kind, near, far) => { for (let i = 0; i < count; i++) { const side = r() < 0.72 ? -1 : 1; props[kind](g, (r() - 0.5) * CHUNK, side * mix(near, far, r() ** 1.4), r); } };
+  const scatter = (count, kind, near, far) => { for (let i = 0; i < (isPhone ? Math.ceil(count * 0.55) : count); i++) { const side = r() < 0.72 ? -1 : 1; props[kind](g, (r() - 0.5) * CHUNK, side * mix(near, far, r() ** 1.4), r); } };
   scatter(15, 'neem', 13, 62); scatter(11, 'palm', 11, 52); scatter(5, 'hut', 16, 40); scatter(5, 'cow', 8, 18); scatter(3, 'hay', 11, 26);
   if (seed % 2) props.temple(g, (r() - 0.5) * 50, -27); else props.tower(g, (r() - 0.5) * 50, -30);
   props.board(g, (r() - 0.5) * 60, -10.5, r);
   // Low bushes along the track
-  for (let i = 0; i < 46; i++) { const s = 0.25 + r() * 0.5; g.add(ball(s * 1.3, s, s, ['#6d8f3f', '#88983f', '#587a38'][Math.floor(r() * 3)], (r() - 0.5) * CHUNK, RAIL + s * 0.4, (r() < 0.75 ? -1 : 1) * (5.6 + r() * 4), 7)); }
+  for (let i = 0; i < (isPhone ? 20 : 46); i++) { const s = 0.25 + r() * 0.5; g.add(ball(s * 1.3, s, s, ['#6d8f3f', '#88983f', '#587a38'][Math.floor(r() * 3)], (r() - 0.5) * CHUNK, RAIL + s * 0.4, (r() < 0.75 ? -1 : 1) * (5.6 + r() * 4), 7)); }
   // Electric masts and wires
   for (let i = 0; i < 4; i++) {
     const x = -CHUNK / 2 + 10 + i * CHUNK / 4;

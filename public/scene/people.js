@@ -1,5 +1,5 @@
 // The passengers: ready-made people from Microsoft Rocketbox, with walking, sitting and talking animations.
-import { THREE, clamp, ease, isPhone, model } from './kit.js';
+import { THREE, clamp, ease, isPhone, model, warm } from './kit.js';
 import { clone } from '/vendor/addons/utils/SkeletonUtils.js';
 
 const LEVEL = isPhone ? 'low' : 'mid'; // one light model has a broken mouth, so it always uses 'mid'
@@ -34,7 +34,7 @@ export class Person {
     const [file, all] = await Promise.all([model(`people/${this.name}.${this.name === 'Medical_Female_02' ? 'mid' : this.detail}`), animations(this.gender)]);
     if (this.gone) return;
     const body = this.body = clone(file.scene);
-    this.root.add(body);
+    body.visible = false; this.root.add(body);
     body.traverse((o) => {
       if (o.isBone && /Head$/.test(o.name)) this.skull = o;
       if (o.isBone && /Pelvis$/.test(o.name)) this.pelvis = o;
@@ -53,6 +53,7 @@ export class Person {
     this.play(this.pose === 'sit' ? 'sit_chair_idle' : 'idle_breathe', 0);
     if (this.pose === 'dead') this.lieDown();
     this.mixer.update(Math.random() * 5);
+    await warm(body); body.visible = true;
     this.loaded = true;
   }
 
@@ -80,7 +81,10 @@ export class Person {
     this.set(/EyeBlink/, 1); this.set(/JawOpen/, 0.12);
   }
 
-  set(match, value) { for (const f of this.faces ?? []) for (const [k, i] of Object.entries(f.morphTargetDictionary)) if (match.test(k)) f.morphTargetInfluences[i] = value; }
+  set(match, value) {
+    const found = (this.shapes ??= {})[match.source] ??= (this.faces ?? []).flatMap((f) => Object.entries(f.morphTargetDictionary).filter(([k]) => match.test(k)).map(([, i]) => [f.morphTargetInfluences, i]));
+    for (const [face, i] of found) face[i] = value;
+  }
 
   // What this person is doing now.
   want({ walking = false, talking = false }) {

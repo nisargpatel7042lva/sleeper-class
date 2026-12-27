@@ -12,8 +12,32 @@ const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const files = new Map();
 // Loads a ready-made model once, however often it is used.
 export function model(path) {
-  if (!files.has(path)) files.set(path, again(() => gltf.loadAsync(`/models/${path}.glb`)));
+  if (!files.has(path)) files.set(path, again(() => gltf.loadAsync(`/models/${path}.glb`)).then(lighten));
   return files.get(path);
+}
+// Real glass makes the whole train be drawn twice in every frame, and see-through hair is set up again each time it is drawn.
+function lighten(file) {
+  file.scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const list = [o.material].flat().map((m) => {
+      if (m.transmission) { m.transmission = 0; m.opacity = 0.16; m.transparent = true; m.depthWrite = false; }
+      m.forceSinglePass = true;
+      return isPhone && m.isMeshPhysicalMaterial ? new THREE.MeshStandardMaterial().copy(m) : m;
+    });
+    o.material = Array.isArray(o.material) ? list : list[0];
+  });
+  return file;
+}
+// Lets the graphics chip get new things ready in the background, so the picture never freezes when they appear.
+let getReady = null;
+export const readyWith = (fn) => { getReady = fn; };
+export const warm = (object) => getReady?.(object);
+// The light inside the coach, photographed once: every pixel is the square root of its brightness, up to 8.
+export async function coachLight() {
+  const { image } = await again(() => textures.loadAsync('/models/surfaces/coach_light.webp')); const { width: w, height: h } = image;
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const ink = c.getContext('2d', { willReadFrequently: true }); ink.drawImage(image, 0, 0);
+  const from = ink.getImageData(0, 0, w, h).data; const to = new Uint16Array(from.length); for (let i = 0; i < from.length; i++) to[i] = THREE.DataUtils.toHalfFloat(i % 4 === 3 ? 1 : (from[i] / 255) ** 2 * 8);
+  const t = new THREE.DataTexture(to, w, h, THREE.RGBAFormat, THREE.HalfFloatType); t.mapping = THREE.EquirectangularReflectionMapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true; return t;
 }
 
 const textures = new THREE.TextureLoader();
@@ -43,6 +67,7 @@ export class Builder {
   }
   // `tile` is how many metres one repeat of the picture covers.
   box(material, w, h, d, x, y, z, { tile = 1, round = 0, turn } = {}) {
+    if (isPhone && Math.min(w, h, d) < 0.07) round = 0; // too thin to see its round edges on a small screen
     let g = round ? new RoundedBoxGeometry(w, h, d, Math.max(w, h, d) > 0.5 && !isPhone ? 3 : 1, Math.min(round, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d);
     if (g.index) g = g.toNonIndexed();
     const { position: p, normal: n, uv } = g.attributes;

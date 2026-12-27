@@ -1,6 +1,6 @@
 // The view through the detective's eyes: walking, looking around, and picking people and things.
 import { SCENES, clues } from './scenes.js';
-import { THREE, clamp, ease, isPhone, mix, smooth, v } from './kit.js';
+import { THREE, clamp, coachLight, ease, isPhone, mix, readyWith, smooth, v } from './kit.js';
 import { World, TIMES } from './world.js';
 import { Coach, FLOOR, PLACES, TUBES, bayX, placeAt, seatOf } from './coach.js';
 import { Person } from './people.js';
@@ -22,8 +22,9 @@ export class Stage {
   constructor(canvas, on) {
     this.on = on; // { near(id|null), marks(list), place(id), pick(id), move(x,z,r), moved() }
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: isPhone, powerPreference: 'high-performance' });
-    this.ratio = Math.min(devicePixelRatio, isPhone ? 1.6 : 1.5); r.setPixelRatio(this.ratio);
+    this.ratio = Math.min(devicePixelRatio, isPhone ? 1.4 : 1.5); r.setPixelRatio(this.ratio);
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.92;
+    r.debug.checkShaderErrors = false; // asking for errors makes the page wait for the graphics chip
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     const s = this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.05, 900);
@@ -33,10 +34,11 @@ export class Stage {
     this.sky = new THREE.HemisphereLight('#cfe0ff', '#4a4038', 0.2); this.moon = new THREE.DirectionalLight('#8fa8ff', 0.3); this.moon.position.set(2, 5, -7);
     s.add(this.sky, this.moon);
     // A few real lights follow the detective from one tube light to the next.
-    this.lamps = Array.from({ length: isPhone ? 3 : 5 }, () => { const l = new THREE.PointLight('#fff0d8', 0, 6.5, 1.7); s.add(l); return l; });
+    this.lamps = Array.from({ length: isPhone ? 2 : 5 }, () => { const l = new THREE.PointLight('#fff0d8', 0, 6.5, 1.7); s.add(l); return l; });
     const key = this.key = new THREE.SpotLight('#fff0d8', 0, 7, 1.15, 0.7, 1.5); key.castShadow = true; key.shadow.mapSize.setScalar(isPhone ? 512 : 1024); key.shadow.bias = -0.0012; key.shadow.normalBias = 0.02; key.shadow.radius = 5; key.shadow.camera.near = 0.15; key.shadow.camera.far = 7;
     s.add(key, key.target);
-    this.torch = new THREE.SpotLight('#ffe9c4', 0, 12, 0.42, 0.6, 1.2); s.add(this.torch, this.torch.target);
+    // Every light makes every pixel slower, so on a phone the lamp overhead becomes the torch when the lights go out.
+    if (!isPhone) { this.torch = new THREE.SpotLight('#ffe9c4', 0, 12, 0.42, 0.6, 1.2); s.add(this.torch, this.torch.target); }
     this.on1 = 1; this.phase = 'lobby'; this.time('lobby');
     if (!isPhone) {
       this.composer = new EffectComposer(r); this.ao = new N8AOPass(s, this.camera, innerWidth, innerHeight);
@@ -47,18 +49,26 @@ export class Stage {
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.17, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#f0b43c', transparent: true, depthWrite: false })); this.ring.visible = false; s.add(this.ring);
     this.input(canvas); this.resize(); addEventListener('resize', () => this.resize());
     this.timer = new THREE.Timer(); this.frames = 0; this.slow = 0;
-    this.ready = this.coach.ready.then(() => this.reflections());
+    readyWith((o) => this.warm(o));
+    this.ready = Promise.all([this.reflections(), this.coach.ready]);
     r.setAnimationLoop(() => this.frame());
   }
 
   // Lets steel and leather reflect the real coach.
-  reflections() {
-    this.light(1); this.coach.light(1);
-    const p = new THREE.PMREMGenerator(this.renderer);
-    const spare = [...TUBES].filter((_, i) => i % 2).map((t) => { const l = new THREE.PointLight('#fff0d8', 3.2, 6, 1.7); l.position.copy(t); this.scene.add(l); return l; });
-    this.scene.environment = p.fromScene(this.scene, 0.03, 0.1, 60, { position: v(0, 1.5, 0.6) }).texture;
-    for (const l of spare) l.removeFromParent();
-    p.dispose();
+  async reflections() {
+    const light = await coachLight(); const p = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = p.fromEquirectangular(light).texture; p.dispose(); light.dispose();
+  }
+
+  // Gets the shaders and pictures of something ready before it is shown.
+  async warm(object, scene = this.scene, camera = this.camera) {
+    const r = this.renderer; const pictures = new Set();
+    object.traverse((o) => { for (const m of o.isMesh ? [o.material].flat() : []) for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) if (m[k]?.image && !r.properties.get(m[k]).__webglTexture) pictures.add(m[k]); });
+    try {
+      r.setRenderTarget(this.composer && scene === this.scene ? this.composer.readBuffer : null); const made = r.compileAsync(object, camera, scene); r.setRenderTarget(null);
+      await Promise.race([made, new Promise((done) => { setTimeout(done, 4000); })]);
+      for (const t of pictures) { r.initTexture(t); await new Promise((done) => { setTimeout(done, 0); }); }
+    } catch (err) { console.warn('not ready', err); }
   }
 
   resize() {
@@ -200,6 +210,8 @@ export class Stage {
       const at = seatOf(seat); const p = new Person(this.scene, { id: `guest${i}`, model: name, gender, pose: 'sit', level: 'low' }); p.root.position.set(at.x, 0, at.z); p.root.rotation.y = at.r; this.people.set(p.id, p);
     }
     this.leaveFocus(); this.phase = 'lobby'; this.time('dusk'); this.world.goal = TIMES.night; this.world.settle(); this.speed = 14; this.still = true; Object.assign(this.me, { x: bayX(4) + 0.3, z: 0.72, r: Math.PI + 0.62, pitch: -0.1 }); this.aim = null; this.route = null; this.idling = true;
+    // Nothing is drawn until everything on the first screen is ready.
+    return Promise.race([Promise.allSettled([...this.people.values()].map((p) => p.ready)).then(() => this.shown || this.warm(this.scene)), new Promise((done) => { setTimeout(done, 9000); })]).then(() => { this.shown = true; });
   }
 
   // ---- pictures for the cards ----
@@ -221,17 +233,21 @@ export class Stage {
         room.add(subject); const c = new THREE.Box3().setFromObject(subject).getCenter(new THREE.Vector3()); cam.position.set(c.x, c.y + 0.75, c.z + 2.75); cam.lookAt(c);
         if (kind === 'spin') { round = new THREE.Group(); round.position.copy(c); room.add(round, front.target, back.target); round.attach(cam); for (const l of [front, back]) { round.attach(l); round.attach(l.target); } }
       }
-      await new Promise((r) => { this.before = r; }); // draw it inside a frame, and paint the train over it before that frame is shown
-      const r = this.renderer; const size = Math.min(320, innerHeight, innerWidth); const w = kind === 'person' ? Math.round(size * 0.86) : size; const k = r.getPixelRatio(); const turns = round ? 24 : 1; const cols = round ? 6 : 1;
-      r.setRenderTarget(null); r.setViewport(0, innerHeight - size, w, size); r.setScissor(0, innerHeight - size, w, size); r.setScissorTest(true); r.setClearColor(kind === 'person' ? '#aebfb4' : '#235246', 1);
-      cam.updateProjectionMatrix(); const shadows = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false;
+      cam.updateProjectionMatrix(); await this.warm(room, room, cam);
+      const r = this.renderer; const size = Math.min(320, innerHeight, innerWidth); const w = kind === 'person' ? Math.round(size * 0.86) : size; const turns = round ? 24 : 1; const cols = round ? 6 : 1; const batch = isPhone ? 2 : 8;
       const out = document.createElement('canvas'); out.width = w * cols; out.height = size * turns / cols; const ink = out.getContext('2d');
-      for (let i = 0; i < turns; i++) {
-        if (round) round.rotation.y = -i / turns * Math.PI * 2;
-        room.updateMatrixWorld(); cam.updateMatrixWorld(); r.render(room, cam);
-        ink.drawImage(r.domElement, 0, 0, w * k, size * k, (i % cols) * w, Math.floor(i / cols) * size, w, size);
+      for (let i = 0; i < turns;) {
+        await new Promise((next) => { this.before = next; }); // draw it inside a frame, and paint the train over it before that frame is shown
+        const k = r.getPixelRatio(); const shadows = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false;
+        r.setRenderTarget(null); r.setViewport(0, innerHeight - size, w, size); r.setScissor(0, innerHeight - size, w, size); r.setScissorTest(true); r.setClearColor(kind === 'person' ? '#aebfb4' : '#235246', 1);
+        for (const end = Math.min(turns, i + batch); i < end; i++) {
+          if (round) round.rotation.y = -i / turns * Math.PI * 2;
+          room.updateMatrixWorld(); cam.updateMatrixWorld(); r.render(room, cam);
+          ink.drawImage(r.domElement, 0, 0, w * k, size * k, (i % cols) * w, Math.floor(i / cols) * size, w, size);
+        }
+        r.setScissorTest(false); r.setViewport(0, 0, innerWidth, innerHeight); r.setClearColor(0, 1); this.paint(0); r.shadowMap.autoUpdate = shadows;
       }
-      r.shadowMap.autoUpdate = shadows; r.setScissorTest(false); r.setViewport(0, 0, innerWidth, innerHeight); r.setClearColor(0, 1); this.paint(0); done(round ? { image: out, size, turns, cols } : out.toDataURL('image/webp', 0.86));
+      if (round) done({ image: out, size, turns, cols }); else out.toBlob((b) => done(b && URL.createObjectURL(b)), 'image/webp', 0.86);
     } catch (err) { console.warn('picture', name, err); done(null); } finally { person?.remove(); subject?.removeFromParent(); this.shooting = false; }
   }
 
@@ -350,7 +366,9 @@ export class Stage {
     const k = near[0].p; this.key.position.lerp(v(k.x + 0.12, 2.28, k.z), this.key.intensity ? 0.08 : 1); this.key.target.position.set(this.key.position.x, 0, this.key.position.z * 0.6); this.key.intensity = 9 * on;
     this.sky.intensity = 0.08 + 0.16 * on + this.world.flash.value * 0.8; this.moon.color.copy(this.world.now.sun); this.moon.intensity = this.world.now.sunPower * 0.25 + this.world.flash.value * 3;
     this.scene.environmentIntensity = 0.03 + 0.34 * on;
-    this.torch.intensity = (1 - on) * 14; this.torch.position.copy(c).add(v(0, -0.12, 0)); this.torch.target.position.copy(c).add(this.camera.getWorldDirection(v(0, 0, 0)).multiplyScalar(3));
+    const dark = isPhone && on < 0.3; const torch = this.torch ?? (dark && this.key);
+    if (isPhone && dark !== this.dark) { this.dark = dark; Object.assign(this.key, dark ? { distance: 12, angle: 0.42, penumbra: 0.6, decay: 1.2 } : { distance: 7, angle: 1.15, penumbra: 0.7, decay: 1.5 }); if (!dark) this.key.position.set(k.x + 0.12, 2.28, k.z); }
+    if (torch) { torch.intensity = (1 - on) * 14; torch.position.copy(c).add(v(0, -0.12, 0)); torch.target.position.copy(c).add(this.camera.getWorldDirection(v(0, 0, 0)).multiplyScalar(3)); }
   }
 
   // How bright the tubes are. In the blackout they flicker, die, and come back.
@@ -367,7 +385,8 @@ export class Stage {
   paint(dt) { if (this.composer && !this.plain) this.composer.render(dt); else this.renderer.render(this.scene, this.camera); }
 
   frame() {
-    this.timer.update(); const dt = Math.min(0.1, this.timer.getDelta()); this.t += dt; const now = performance.now();
+    if (!this.shown) return;
+    this.timer.update(); const real = this.timer.getDelta(); const dt = Math.min(0.1, real); this.t += dt; const now = performance.now();
     if (this.before) { const f = this.before; this.before = null; f(); return; }
     if (this.shots?.length && !this.shooting) { this.shooting = true; this.takePicture(this.shots.shift()); }
     this.step(dt); this.view(dt);
@@ -386,9 +405,18 @@ export class Stage {
       if (p.id === 'victim') p.root.visible = far < 9 && this.alive; else if (p.id !== 'body') p.root.visible = far < 9;
       if (far < 9) p.update(dt, far < 2.6 || this.focus?.id === p.id ? eye : null);
     }
+    if (isPhone) this.spare();
     this.ringed = Math.max(0, (this.ringed ?? 0) - dt * (this.route ? 0.25 : 2.5)); this.ring.visible = this.ringed > 0; this.ring.material.opacity = this.ringed; this.ring.scale.setScalar(1.25 - this.ringed * 0.25);
     this.on.marks(this.marks());
-    this.paint(dt); this.report(now); this.pace(dt);
+    this.paint(dt); this.report(now); this.pace(real);
+  }
+
+  // A phone does not draw people behind you or small things far away, and draws the shadows in every third frame.
+  spare() {
+    const n = this.count = (this.count ?? 0) + 1; const { camera } = this; const shadows = this.renderer.shadowMap; shadows.autoUpdate = false; if (n % 3 === 0) shadows.needsUpdate = true;
+    camera.updateMatrixWorld(); const seen = (this.seen ??= new THREE.Frustum()).setFromProjectionMatrix((this.lens ??= new THREE.Matrix4()).multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); const ball = this.ball ??= new THREE.Sphere();
+    for (const p of this.people.values()) if (p.loaded && p.root.visible) { ball.center.copy(p.root.position); ball.center.y += p.pose === 'dead' ? 0.2 : 0.9; ball.radius = p.pose === 'dead' ? 2 : 1.15; p.body.visible = seen.intersectsSphere(ball); }
+    if (n % 15 === 1) this.coach.near(this.me.x);
   }
 
   // Tells the page what is within reach, and the server where we are.
@@ -404,10 +432,11 @@ export class Stage {
     this.on.near(best?.id ?? null);
   }
 
-  // Lowers the quality by itself on a slow machine.
-  pace(dt) {
-    if (document.hidden || dt >= 0.1) return; this.frames++; this.slow += dt;
-    if (this.slow < 4) return; const fps = this.frames / this.slow; this.fps = fps; this.frames = 0; this.slow = 0;
-    if (fps < 26 && this.keep !== true) { if (this.composer && !this.plain) this.plain = true; else if (this.ratio > 0.8) { this.ratio = Math.max(0.8, this.ratio * 0.8); this.resize(); } }
+  // Lowers the sharpness by itself on a slow machine, until the picture moves smoothly.
+  pace(real) {
+    if (document.hidden || real > 0.6 || this.shooting || this.keep) { this.frames = this.slow = 0; return; } this.frames++; this.slow += real;
+    if (this.slow < 1.5) return; const fps = this.fps = this.frames / this.slow; this.frames = this.slow = 0; const low = isPhone ? 0.75 : 0.8;
+    this.lagging = fps < (isPhone ? 42 : 30) ? (this.lagging ?? 0) + 1 : 0; if (this.lagging < 2) return; this.lagging = 0;
+    if (this.composer && !this.plain) this.plain = true; else if (this.ratio > low) { this.ratio = Math.max(low, this.ratio * (fps < 24 ? 0.7 : 0.85)); this.resize(); }
   }
 }

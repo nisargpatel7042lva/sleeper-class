@@ -66,7 +66,7 @@ const loading = scripts.then(async ({ Stage, PLACES }) => {
   sessionStorage.removeItem('tries'); places = PLACES;
   stage = new Stage($('scene'), { near: (id) => { near = id; }, marks: drawMarks, moved: () => { if (!$('map').hidden) closeMap(); }, place: showPlace, pick, move: (x, z, r) => { if (state && state.phase !== 'reveal') send({ type: 'move', x, z, r }); }, thunder: () => sound?.thunder() });
   window.stage = stage;
-  await stage.ready; stage.attract();
+  await stage.ready; await stage.attract();
   if (state) { stage.standAt(player(state.you).at); render(); if (meet) turnPage(meet.at); }
 }).catch((err) => { stage = null; console.warn('No 3D here, using the notebook only', err); document.body.classList.add('no3d'); }).finally(() => { $('loading').hidden = true; });
 
@@ -270,8 +270,9 @@ function drawMarks(list) {
   const floor = innerHeight - (sideways.matches ? 64 : 96); if (ceiling === null) ceiling = Math.max(sideways.matches ? 56 : 70, $('lead').getBoundingClientRect().bottom);
   if (!busy) for (const m of [...list.filter((x) => x.id === goal), ...list.filter((x) => x.id !== goal)]) {
     const next = m.id === goal; if (!hunting && THING[m.id]) continue;
-    if (m.side ? !m.here && !next : m.far > 6.5 && !next) continue;
-    const done = hunting && m.id !== 'tte' && finished(m.id); const full = m.here || next; const active = m.id === near && !m.side;
+    // A phone shows only what is in front of you in this part of the coach. The strip above has the way to the next step.
+    if (isPhone ? !m.here || (m.side && !next) : m.side ? !m.here && !next : m.far > 6.5 && !next) continue;
+    const done = hunting && m.id !== 'tte' && finished(m.id); const full = (m.here || next) && !(isPhone && done && m.id !== near); const active = m.id === near && !m.side;
     let node = labels.get(m.id); if (!node) { node = el('button', { type: 'button', onclick: () => go(m.id) }); labels.set(m.id, node); $('marks').append(node); }
     const key = [full, done, next, active, m.side, nameOf(m.id), document.documentElement.lang].join();
     if (node.key !== key) {
