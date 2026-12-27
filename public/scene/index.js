@@ -221,7 +221,7 @@ export class Stage {
         room.add(subject); const c = new THREE.Box3().setFromObject(subject).getCenter(new THREE.Vector3()); cam.position.set(c.x, c.y + 0.75, c.z + 2.75); cam.lookAt(c);
         if (kind === 'spin') { round = new THREE.Group(); round.position.copy(c); room.add(round, front.target, back.target); round.attach(cam); for (const l of [front, back]) { round.attach(l); round.attach(l.target); } }
       }
-      await new Promise((r) => { this.before = r; }); // draw it just before a normal frame, so that it is never seen
+      await new Promise((r) => { this.before = r; }); // draw it inside a frame, and paint the train over it before that frame is shown
       const r = this.renderer; const size = Math.min(320, innerHeight, innerWidth); const w = kind === 'person' ? Math.round(size * 0.86) : size; const k = r.getPixelRatio(); const turns = round ? 24 : 1; const cols = round ? 6 : 1;
       r.setRenderTarget(null); r.setViewport(0, innerHeight - size, w, size); r.setScissor(0, innerHeight - size, w, size); r.setScissorTest(true); r.setClearColor(kind === 'person' ? '#aebfb4' : '#235246', 1);
       cam.updateProjectionMatrix(); const shadows = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false;
@@ -231,7 +231,7 @@ export class Stage {
         room.updateMatrixWorld(); cam.updateMatrixWorld(); r.render(room, cam);
         ink.drawImage(r.domElement, 0, 0, w * k, size * k, (i % cols) * w, Math.floor(i / cols) * size, w, size);
       }
-      r.shadowMap.autoUpdate = shadows; r.setScissorTest(false); r.setViewport(0, 0, innerWidth, innerHeight); r.setClearColor(0, 1); done(round ? { image: out, size, turns, cols } : out.toDataURL('image/webp', 0.86));
+      r.shadowMap.autoUpdate = shadows; r.setScissorTest(false); r.setViewport(0, 0, innerWidth, innerHeight); r.setClearColor(0, 1); this.paint(0); done(round ? { image: out, size, turns, cols } : out.toDataURL('image/webp', 0.86));
     } catch (err) { console.warn('picture', name, err); done(null); } finally { person?.remove(); subject?.removeFromParent(); this.shooting = false; }
   }
 
@@ -364,6 +364,8 @@ export class Stage {
     return this.phase === 'accuse' ? 0.75 * f : f;
   }
 
+  paint(dt) { if (this.composer && !this.plain) this.composer.render(dt); else this.renderer.render(this.scene, this.camera); }
+
   frame() {
     this.timer.update(); const dt = Math.min(0.1, this.timer.getDelta()); this.t += dt; const now = performance.now();
     if (this.before) { const f = this.before; this.before = null; f(); return; }
@@ -386,8 +388,7 @@ export class Stage {
     }
     this.ringed = Math.max(0, (this.ringed ?? 0) - dt * (this.route ? 0.25 : 2.5)); this.ring.visible = this.ringed > 0; this.ring.material.opacity = this.ringed; this.ring.scale.setScalar(1.25 - this.ringed * 0.25);
     this.on.marks(this.marks());
-    if (this.composer && !this.plain) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
-    this.report(now); this.pace(dt);
+    this.paint(dt); this.report(now); this.pace(dt);
   }
 
   // Tells the page what is within reach, and the server where we are.

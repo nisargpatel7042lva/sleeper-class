@@ -422,7 +422,7 @@ function drawChat() {
   const log = (talks.get(s.id) ?? []).slice(-8); const newest = log.at(-1) ?? hellos.get(s.id); const last = log.findLastIndex((l) => l.own); const met = hellos.get(s.id);
   const choosing = !thinking && !translating && log.at(-1)?.quiz?.open && !log.at(-1).text && log.at(-1).quiz.right === undefined; $('chat').classList.toggle('choosing', Boolean(choosing)); // room for the three choices
   $('chatLog').replaceChildren(...(log.length ? log.map((l, i) => bubble(l, i < last)) : met?.id && (met.text || met.native) ? [bubble(met, true)] : []), ...(!thinking && listening(log.at(-1)) ? [listening(log.at(-1))] : []), ...((!translating || !log.length) && !thinking && !choosing && newest?.native && !newest.text && !newest.own ? [translateButton(() => (log.length ? setLive(true) : setLive(true, [newest.id])))] : []), ...(thinking ? [el('div', { className: 'theirs' }, el('p', { className: 'dots' }))] : []));
-  $('chatLog').scrollTop = 1e6;
+  $('chatLog').scrollTop = 1e6; if (!choosing) { const result = $('chatLog').querySelector('.quiz'); if (result) $('chatLog').scrollTop += result.getBoundingClientRect().top - $('chatLog').getBoundingClientRect().top - 6; } // the result of a guess stays in view
   const at = $('questions').scrollLeft;
   $('questions').replaceChildren(...s.questions.map((q) => { const b = button(q.asked ? 'asked' : '', q.text, () => { hush(true); setThinking(s.id, true); send({ type: 'ask', to: s.id, topic: q.topic }); $('questions').scrollLeft = 0; }, q.asked && 'check'); b.disabled = thinking; return b; }));
   $('questions').scrollLeft = at;
@@ -635,7 +635,7 @@ function drawLearn() {
     return el('li', { className: learnt.has(key) ? 'known' : '' }, listen, el('div', {}, el('p', { className: 'say-it', lang: s.lang }, on && bars(), say), el('p', { className: 'sounds' }, el('i', {}, sound), ' · ', t(MEANS[i])),
       tried && el('p', { className: tried.good ? 'good' : 'again' }, tried.good ? t('Well said! {name} understood you.', { name: s.name }) : t('I heard: {text}. Listen once more and try again.', { text: tried.text }))), speakUp);
   };
-  showVeil(el('div', { className: 'file learn' }, el('h1', {}, t('Say hello to your neighbours')), el('p', {}, t('Tap the speaker to listen. Then hold the microphone and say it yourself.')),
+  showVeil(el('div', { className: `file learn${!$('veil').hidden && $('veil').querySelector('.learn') ? ' still' : ''}` }, el('h1', {}, t('Say hello to your neighbours')), el('p', {}, t('Tap the speaker to listen. Then hold the microphone and say it yourself.')),
     el('div', { className: 'neighbours', attrs: { role: 'tablist' } }, neighbours().map((n) => { const b = button('', null, () => { learning = n.id; hush(); drawLearn(); }, null, { role: 'tab', 'aria-selected': String(n.id === s.id) }); b.append(photo('person', n.model), el('span', {}, n.speaks)); return b; })),
     el('ul', { className: 'phrases' }, PHRASES[s.lang].map((_, i) => row(i))),
     tonight.length > 0 && el('h2', {}, t('What {name} told you tonight', { name: s.name })), tonight.length > 0 && el('ul', { className: 'phrases heard' }, tonight.map((l) => { const key = `heard:${l.id}`; return el('li', {}, button('hear', null, () => { unlockAudio(); hush(); send({ type: 'phrase', key }); }, 'volume-2', { 'aria-label': t('Listen') }), el('div', {}, el('p', { className: 'say-it', lang: s.lang }, playing?.key === key && bars(), l.native), l.text && el('p', { className: 'sounds' }, l.text))); })),
