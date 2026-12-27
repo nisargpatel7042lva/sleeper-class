@@ -534,12 +534,21 @@ $('found').onclick = (e) => { if (e.target === $('found')) closeCard(); };
 
 // ---- directions ----
 
+// Laptops and desktops: a tip shows the walking keys until the player has used them for a second.
+let walked = 0; try { walked = localStorage.getItem('walked') === '1' ? Infinity : 0; } catch { /* private browsing */ }
+const showKeys = () => { $('keys').hidden = isPhone || !stage || walked > 1000 || !['lobby', 'hunt'].includes(state?.phase); };
+if (!isPhone) {
+  const down = new Map(); const cap = (code, on) => $('keys').querySelector(`[data-key="${code}"]`)?.classList.toggle('down', on);
+  addEventListener('keydown', (e) => { if (!/^Key[WASD]$/.test(e.code) || e.repeat || e.ctrlKey || e.metaKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || $('keys').hidden) return; down.set(e.code, performance.now()); cap(e.code, true); });
+  addEventListener('keyup', (e) => { if (!down.has(e.code)) return; walked += performance.now() - down.get(e.code); down.delete(e.code); cap(e.code, false); if (walked > 1000) { try { localStorage.setItem('walked', '1'); } catch { /* private browsing */ } showKeys(); } });
+}
+
 let leadAt = 0;
 const currentLead = () => state?.leads[leadAt % Math.max(1, state.leads.length)];
 // "Ask everybody" means: go to the next person who has not answered yet.
 const leadTarget = (l) => (l?.id === 'claims' ? state.suspects.find((s) => !s.claim)?.id : l?.where);
 function drawLead() {
-  const box = $('lead'); let content = null;
+  const box = $('lead'); let content = null; showKeys();
   if (state.phase === 'lobby') {
     content = [el('h2', {}, t('Look around the train')), el('p', {}, isPhone ? t('Tap the arrows below or any spot on the floor to walk. Drag to look around.') : t('Click the floor or the arrows below to walk, or use W A S D. Drag to look around.')), el('div', { className: 'row' }, startButton(t('Start the journey')))];
   } else if (state.phase === 'hunt') {
