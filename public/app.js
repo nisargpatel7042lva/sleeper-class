@@ -720,3 +720,6 @@ $('joinForm').onsubmit = (e) => {
 try { const me = JSON.parse(localStorage.getItem('me')); if (me) { $('name').value = me.name; $('lang').value = me.lang; document.querySelector(`[name=voice][value=${me.voice}]`).checked = true; } } catch { /* first visit */ }
 addEventListener('pointerdown', () => { if (audioCtx) unlockAudio(); });
 const saved = store.get(); if (saved) { $('joinButton').disabled = true; connect(); }
+
+// Counts visits with Vercel Web Analytics, on the live site only. It uses no cookies and never sees what you say or type.
+if (location.hostname.endsWith('.vercel.app')) document.head.append(el('script', { defer: true, src: '/_vercel/insights/script.js' }));
