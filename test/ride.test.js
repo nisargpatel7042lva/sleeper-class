@@ -583,6 +583,10 @@ test('the page and every script it needs are served, and nothing else', async (t
   };
   await visit('/');
   assert.ok(seen.has('/scene/people.js') && seen.has('/vendor/three.core.js') && seen.has('/sound.js'), [...seen].join(' '));
+  const picture = (await (await fetch(base)).text()).match(/og:image" content="https:\/\/[^/]+(\/[^"]+)/)[1];
+  const shared = await fetch(base + picture);
+  assert.equal(shared.headers.get('content-type'), 'image/jpeg');
+  assert.ok((await shared.arrayBuffer()).byteLength < 300_000, 'chat apps skip big preview pictures');
   const tag = (await fetch(`${base}/app.js`)).headers.get('etag');
   assert.equal((await fetch(`${base}/app.js`, { headers: { 'If-None-Match': tag } })).status, 304);
   for (const path of ['/.env', '/server/app.js', '/vendor/three.cjs', '/scene/..%2f..%2f.env']) assert.equal((await fetch(base + path)).status, 404, path);

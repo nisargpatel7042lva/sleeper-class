@@ -9,8 +9,8 @@ import { gzip } from 'node:zlib';
 
 const PUBLIC = new URL('../public/', import.meta.url);
 const THREE = new URL('../node_modules/three/', import.meta.url);
-const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', json: 'application/json; charset=utf-8', glb: 'model/gltf-binary', webp: 'image/webp', woff2: 'font/woff2', mp3: 'audio/mpeg' };
-export const BIG = new Set(['glb', 'webp', 'woff2', 'mp3']); // already compressed, so sent straight from the disk
+const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', json: 'application/json; charset=utf-8', glb: 'model/gltf-binary', webp: 'image/webp', jpg: 'image/jpeg', woff2: 'font/woff2', mp3: 'audio/mpeg' };
+export const BIG = new Set(['glb', 'webp', 'jpg', 'woff2', 'mp3']); // already compressed, so sent straight from the disk
 // Only these files are ever served.
 export const FILES = { '/': [new URL('index.html', PUBLIC), 'html'] };
 for (const entry of readdirSync(PUBLIC, { recursive: true, withFileTypes: true })) {
