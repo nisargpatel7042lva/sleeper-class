@@ -386,7 +386,7 @@ export class Room {
       if (tapped) question = tapped.text;
       let spoken = question ? languageOf(question, player.lang) : player.lang; // the detective may speak any language too
       if (audio) ({ text: question, lang: spoken } = await timed('hear', this.sarvam.transcribe(audio, mime, player.lang)));
-      if (!question) return { error: 'I could not hear any words. Hold the button and speak a little longer.' };
+      if (!question) this.log('no words heard', 'question'); if (!question) return { error: 'I could not hear any words. Speak a little louder and try again.' };
       const id = ++this.lineId;
       const shown = tapped ? await this.translateCached(question, player.lang) : question;
       player.send({ type: 'line', id, from: player.id, to: s.id, own: true, text: shown });
@@ -508,7 +508,7 @@ export class Room {
     if (!this.budget()) return { error: 'The train has reached its message limit for today.' };
     try {
       const { text } = await this.sarvam.transcribe(audio, mime, p.lang, true);
-      if (!text) return { error: 'I could not hear any words. Hold the button and speak a little longer.' };
+      if (!text) return { error: 'I could not hear any words. Speak a little louder and try again.' };
       player.send({ type: 'said', key, text, good: likeness(text, p.say) >= 0.6 });
       return { ok: true };
     } catch (err) { this.log('practice failed', err.message); return { error: this.explain(err) }; }
@@ -535,7 +535,7 @@ export class Room {
     if (!this.budget()) return { error: 'The train has reached its message limit for today.' };
     try {
       const { text } = await this.sarvam.transcribe(audio, mime, player.lang);
-      if (!text) return { error: 'I could not hear any words. Hold the button and speak a little longer.' };
+      if (!text) this.log('no words heard', 'review'); if (!text) return { error: 'I could not hear any words. Speak a little louder and try again.' };
       player.send({ type: 'dictated', text });
       return { ok: true };
     } catch (err) { this.log('dictation failed', err.message); return { error: this.explain(err) }; }
@@ -557,7 +557,7 @@ export class Room {
     };
     try {
       const { text: heard, lang } = audio ? await timed('hear', this.sarvam.transcribe(audio, mime, player.lang)) : { text, lang: languageOf(text, player.lang) };
-      if (!heard) return { error: 'I could not hear any words. Hold the button and speak a little longer.' };
+      if (!heard) return { error: 'I could not hear any words. Speak a little louder and try again.' };
       if (PHONE_LIKE.test(heard)) return { error: BLOCKED.contact };
 
       // The others hear the real recording, or with Live translation on, a voice in their own language.

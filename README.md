@@ -33,7 +33,7 @@ On a phone the game plays sideways, with the person on one side and your transla
 
 People who share a train in India often do not share a language. This is a murder mystery you solve by listening to people who speak other Indian languages, and you leave knowing a few phrases of each. It is not a language course. It helps you pick up phrases and get used to hearing other languages, and it shows that a phone with Sarvam AI is enough to talk to people from other states. Your phrases are kept on your device, and every ride brings other languages out of ten.
 
-![Learning to greet the passengers: tap to listen, hold the microphone to say it yourself](docs/phrases.jpg)
+![Learning to greet the passengers: tap to listen, tap the microphone to say it yourself](docs/phrases.jpg)
 
 ### Five storylines, and a new case every ride that can always be solved
 

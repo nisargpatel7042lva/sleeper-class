@@ -149,6 +149,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, reviews = null, lo
         case 'heard': return room.phase === 'reveal' ? room.heardFrom(player, String(msg.from)) : undefined;
         case 'phrase': return room.sayPhrase(player, String(msg.key));
         case 'review': return room.review(player, msg);
+        case 'mic': return log(room.code, 'microphone', String(msg.why).replace(/\W/g, '').slice(0, 30));
         case 'start': return room.start();
         case 'ready': return room.markReady(player, String(msg.phase));
         case 'accuse': return room.vote(player, String(msg.target));

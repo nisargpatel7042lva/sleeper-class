@@ -17,7 +17,7 @@ export function createReviews({ key, database, fetch = globalThis.fetch, wait = 
       };
       let res = await add(row);
       if (res.status === 429 || res.status >= 500) { await new Promise((r) => setTimeout(r, wait)); res = await add(row); }
-      if (!res.ok) throw new Error(`Notion returned ${res.status}`);
+      if (!res.ok) { const why = await res.json().catch(() => null); throw new Error(`Notion returned ${res.status} ${String(why?.message ?? '').slice(0, 300)}`.trim()); }
     },
   };
 }

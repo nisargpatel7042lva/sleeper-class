@@ -32,6 +32,7 @@ const link = { n: Date.now(), out: [], seen: null, changing: false, asked: 0, pa
 const open = () => ws?.readyState === WebSocket.OPEN && !link.changing;
 function send(message, sound) {
   if (message.type === 'move') { if (open()) ws.send(JSON.stringify(message)); return; }
+  if (['ask', 'text'].includes(message.type)) stopTalking(true); // you asked in another way
   const n = ++link.n; const parts = [JSON.stringify({ ...message, n }), ...(sound ? [sound] : [])]; link.out.push({ n, parts });
   if (open()) { for (const p of parts) ws.send(p); link.asked ||= Date.now(); }
 }
@@ -149,44 +150,78 @@ function hear(line, msg) {
 }
 function sayAgain(line) { hush(true); const part = partOf(line) ?? (line.clips?.native === undefined ? null : 'native'); if (part) queue.push(clipOf(line, part)); playNext(); }
 
-// ---- voice in: hold to talk ----
+// ---- voice in: tap to talk and tap again to finish, or hold and let go ----
 
 const talk = { wanted: false, recorder: null, stream: null, startedAt: 0 };
 const MIME = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find((m) => window.MediaRecorder?.isTypeSupported(m));
+const inApp = /Twitter|FBA[NV]|Instagram|LinkedInApp|; wv\)/.test(navigator.userAgent); // the browser inside another app often has no microphone
+function noMicrophone(why) {
+  send({ type: 'mic', why });
+  status(inApp ? t('The browser inside this app cannot use the microphone. Open the game in Chrome or Safari, or type instead.')
+    : why === 'NotFoundError' ? t('No microphone was found. Connect one, or type instead.')
+      : ['NotReadableError', 'AbortError'].includes(why) ? t('The microphone did not start. Close other apps that use it and try again, or type instead.')
+        : t('The microphone is blocked. Allow it in your browser settings, or type instead.'), true);
+}
+// Shows on the button how loud you are, and remembers whether anything was heard at all.
+function meter(control) {
+  talk.peak = null; let node; const heard = new Float32Array(1024);
+  try { node = audioCtx.createMediaStreamSource(talk.stream); } catch { return () => {}; }
+  const a = audioCtx.createAnalyser(); a.fftSize = 1024; node.connect(a);
+  const timer = setInterval(() => {
+    if (audioCtx.state !== 'running') return;
+    a.getFloatTimeDomainData(heard); let p = 0; for (const x of heard) p = Math.max(p, Math.abs(x));
+    talk.peak = Math.max(talk.peak ?? 0, p); control.style.setProperty('--level', Math.min(1, p * 3).toFixed(2));
+  }, 20);
+  return () => { clearInterval(timer); node.disconnect(); control.style.removeProperty('--level'); };
+}
 async function startTalking(to, control) {
   if (talk.wanted || control.disabled) return;
   unlockAudio(); if (to) hush(true);
-  if (!navigator.mediaDevices?.getUserMedia || !MIME) return status(t('This browser cannot record here. Voice needs a secure (https) page. You can type or tap a question.'), true);
-  talk.wanted = true;
-  if (!talk.stream?.active) {
+  if (!navigator.mediaDevices?.getUserMedia || !MIME) return inApp ? noMicrophone('unsupported') : status(t('This browser cannot record here. Voice needs a secure (https) page. You can type or tap a question.'), true);
+  Object.assign(talk, { wanted: true, open: false, drop: false, to, control });
+  const track = talk.stream?.getAudioTracks()[0];
+  if (track?.readyState !== 'live' || track.muted) {
+    talk.asking = true; talk.stream?.getTracks().forEach((x) => x.stop());
     try { talk.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
-    catch { talk.wanted = false; return status(t('The microphone is blocked. Allow it in your browser settings, or type instead.'), true); }
-    if (!talk.wanted) return status(t('Microphone ready. Hold the button and speak.'));
+    catch (err) { talk.wanted = false; return noMicrophone(err.name); }
+    finally { talk.asking = false; }
+    if (!talk.wanted) return;
   }
-  const chunks = []; const recorder = new MediaRecorder(talk.stream, { mimeType: MIME, audioBitsPerSecond: 32000 });
+  const chunks = []; const recorder = new MediaRecorder(talk.stream, { mimeType: MIME, audioBitsPerSecond: 32000 }); const unmeter = meter(control);
   recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   recorder.onstop = async () => {
-    if (Date.now() - talk.startedAt < 500) { status(t('Too short. Hold the button while you speak.'), true); return playNext(); }
+    unmeter(); if (talk.drop) return playNext();
+    if (Date.now() - talk.startedAt < 500) { status(t('Too short. Tap the microphone, speak, then tap it again.'), true); return playNext(); }
+    if (talk.peak !== null && talk.peak < 0.003) { send({ type: 'mic', why: 'silent' }); status(t('Your microphone is on, but no sound came through. Check that it is not muted, or type instead.'), true); return playNext(); }
     const recording = await new Blob(chunks, { type: MIME }).arrayBuffer();
     send({ type: 'voice', mime: MIME, to }, recording);
     status(to === 'review' || to?.startsWith('phrase:') ? t('Checking what you said…') : to ? t('Listening to your question…') : t('Translating…'), false, true); playNext();
   };
-  Object.assign(talk, { recorder, startedAt: Date.now(), control }); recorder.start(); for (const c of [...live]) c.stop(); sound?.quiet(true);
-  clearTimeout(talk.limit); talk.limit = setTimeout(stopTalking, 26_000); control.classList.add('live'); status(t('Listening. Let go to send.'), false, true);
+  Object.assign(talk, { recorder, startedAt: Date.now() }); recorder.start(); for (const c of [...live]) c.stop(); sound?.quiet(true);
+  clearTimeout(talk.limit); talk.limit = setTimeout(stopTalking, 26_000); control.classList.add('live'); showListening();
 }
-function stopTalking() {
+const showListening = () => status(talk.open ? t('Listening. Tap again when you are done.') : t('Listening. Let go to send.'), false, true);
+function stopTalking(drop = false) {
   if (!talk.wanted) return;
-  talk.wanted = false; clearTimeout(talk.limit); talk.control?.classList.remove('live'); status('');
+  talk.wanted = false; talk.drop = drop === true; clearTimeout(talk.limit); talk.control?.classList.remove('live'); status('');
   if (talk.recorder?.state === 'recording') talk.recorder.stop(); talk.recorder = null; sound?.quiet(Boolean(playing));
 }
-function holdToTalk(control, to) {
-  control.addEventListener('pointerdown', (e) => { e.preventDefault(); control.setPointerCapture(e.pointerId); startTalking(to(), control); });
-  for (const type of ['pointerup', 'pointercancel']) control.addEventListener(type, stopTalking);
-  control.addEventListener('contextmenu', (e) => e.preventDefault());
-  control.addEventListener('keydown', (e) => { if (['Space', 'Enter'].includes(e.code)) { e.preventDefault(); if (!e.repeat) startTalking(to(), control); } });
-  control.addEventListener('keyup', (e) => { if (['Space', 'Enter'].includes(e.code)) { e.preventDefault(); stopTalking(); } });
+// A short tap keeps the microphone open until the next tap. So does letting go to answer the browser's question about the microphone.
+function press(to, control) { if (talk.wanted) return stopTalking(); talk.pressed = Date.now(); startTalking(to(), control); }
+function release() {
+  if (!talk.pressed) return; const short = Date.now() - talk.pressed < 400; talk.pressed = 0; if (!talk.wanted) return;
+  if (!short && !talk.asking) return stopTalking();
+  talk.open = true; if (!talk.asking) showListening();
 }
-holdToTalk($('askTalk'), () => talkingTo); addEventListener('blur', stopTalking);
+function talkButton(control, to) {
+  control.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); press(to, control); });
+  control.addEventListener('contextmenu', (e) => e.preventDefault());
+  control.addEventListener('keydown', (e) => { if (['Space', 'Enter'].includes(e.code)) { e.preventDefault(); if (!e.repeat) press(to, control); } });
+  control.addEventListener('keyup', (e) => { if (['Space', 'Enter'].includes(e.code)) { e.preventDefault(); release(); } });
+}
+addEventListener('pointerup', release); // wherever the finger is by now
+addEventListener('pointercancel', () => { if (!talk.pressed) return; const short = Date.now() - talk.pressed < 400; talk.pressed = 0; if (!talk.asking) stopTalking(short); });
+talkButton($('askTalk'), () => talkingTo); addEventListener('blur', () => { if (!talk.asking) stopTalking(); });
 
 // ---- connection ----
 
@@ -401,7 +436,7 @@ function openChat(id) {
 }
 // A clue card that had to wait for the listening bonus is shown now.
 function showCard(line) { const id = line?.quiz?.card; if (id) { line.quiz.card = null; const c = state?.clues.find((x) => x.id === id); if (c) toast(t('New clue card: {title}', { title: c.title }), { onclick: () => openCard(c), ms: 9000 }); } }
-function closeChat() { if (!talkingTo) return; showCard(talks.get(talkingTo)?.at(-1)); talkingTo = null; hush(true); $('chat').hidden = true; document.body.classList.remove('talking'); cover(); stage?.leaveFocus(); if (state) render(); }
+function closeChat() { if (!talkingTo) return; if (talk.to === talkingTo) stopTalking(true); showCard(talks.get(talkingTo)?.at(-1)); talkingTo = null; hush(true); $('chat').hidden = true; document.body.classList.remove('talking'); cover(); stage?.leaveFocus(); if (state) render(); }
 $('closeChat').onclick = closeChat;
 // One thing that was said: the passenger's own words, and the translation if the detective wants one.
 function bubble(line, old) {
@@ -634,14 +669,15 @@ function drawVeil() {
 // ---- after the case: what the player thinks of the game ----
 
 let review = { round: null, stars: 0, words: '', sending: false }; const reviewBox = el('section', { className: 'review' });
+const reviewMic = button('mic', null, null, 'mic'); talkButton(reviewMic, () => 'review');
 function reviewCard() { if (!state.reviews) return null; if (review.round !== state.round) review = { round: state.round, stars: 0, words: '', sending: false }; drawReview(); return reviewBox; }
 function drawReview() {
   if (state.reviewed) return reviewBox.replaceChildren(el('p', { className: 'thanks' }, icon('check'), t('Thank you! Your review has been sent.')));
   const stars = el('div', { className: 'stars', attrs: { role: 'group', 'aria-label': t('Your stars') } }, [1, 2, 3, 4, 5].map((n) => button(n <= review.stars ? 'on' : '', null, () => { review.stars = n; drawReview(); }, 'star', { 'aria-label': `${n} / 5`, 'aria-pressed': String(n === review.stars) })));
   const top = el('div', { className: 'ask-stars' }, el('b', {}, t('How was your journey?')), stars); if (!review.stars) return reviewBox.replaceChildren(top);
   const words = el('textarea', { rows: 2, maxLength: 1000, value: review.words, placeholder: t('What did you like? What should be better?'), oninput: () => { review.words = words.value; }, attrs: { 'aria-label': t('What did you like? What should be better?') } });
-  const speak = button('mic', null, null, 'mic', { 'aria-label': t('Hold and say it') }); holdToTalk(speak, () => 'review');
-  const post = button('primary', review.sending ? t('Sending…') : t('Send my review'), () => { status(''); review.sending = true; drawReview(); send({ type: 'review', stars: review.stars, text: review.words, phone: isPhone }); }); post.disabled = review.sending;
+  const speak = reviewMic; speak.setAttribute('aria-label', t('Tap and say it'));
+  const post = button('primary', review.sending ? t('Sending…') : t('Send my review'), () => { if (talk.wanted) return stopTalking(); status(''); review.sending = true; drawReview(); send({ type: 'review', stars: review.stars, text: review.words, phone: isPhone }); }); post.disabled = review.sending;
   reviewBox.replaceChildren(top, el('div', { className: 'words' }, words, speak), el('div', { className: 'row' }, post, el('small', {}, t('Your detective name, your stars and your words go to the makers of this game.'))));
 }
 
@@ -662,11 +698,11 @@ function drawLearn() {
   const row = (i) => {
     const key = `${s.lang}:${i}`; const [say, sound] = PHRASES[s.lang][i]; const tried = attempts.get(key); const on = playing?.key === key;
     const listen = button('hear', null, () => { unlockAudio(); hush(); send({ type: 'phrase', key }); }, 'volume-2', { 'aria-label': t('Listen') });
-    const speakUp = button('try', null, null, 'mic', { 'aria-label': t('Hold and say it') }); holdToTalk(speakUp, () => `phrase:${key}`);
+    const speakUp = button('try', null, null, 'mic', { 'aria-label': t('Tap and say it') }); talkButton(speakUp, () => `phrase:${key}`);
     return el('li', { className: learnt.has(key) ? 'known' : '' }, listen, el('div', {}, el('p', { className: 'say-it', lang: s.lang }, on && bars(), say), el('p', { className: 'sounds' }, el('i', {}, sound), ' · ', t(MEANS[i])),
       tried && el('p', { className: tried.good ? 'good' : 'again' }, tried.good ? t('Well said! {name} understood you.', { name: s.name }) : t('I heard: {text}. Listen once more and try again.', { text: tried.text }))), speakUp);
   };
-  showVeil(el('div', { className: `file learn${!$('veil').hidden && $('veil').querySelector('.learn') ? ' still' : ''}` }, el('h1', {}, t('Say hello to your neighbours')), el('p', {}, t('Tap the speaker to listen. Then hold the microphone and say it yourself.')),
+  showVeil(el('div', { className: `file learn${!$('veil').hidden && $('veil').querySelector('.learn') ? ' still' : ''}` }, el('h1', {}, t('Say hello to your neighbours')), el('p', {}, t('Tap the speaker to listen. Then tap the microphone and say it yourself.')),
     el('div', { className: 'neighbours', attrs: { role: 'tablist' } }, neighbours().map((n) => { const b = button('', null, () => { learning = n.id; hush(); drawLearn(); }, null, { role: 'tab', 'aria-selected': String(n.id === s.id) }); b.append(photo('person', n.model), el('span', {}, n.speaks)); return b; })),
     el('ul', { className: 'phrases' }, PHRASES[s.lang].map((_, i) => row(i))),
     tonight.length > 0 && el('h2', {}, t('What {name} told you tonight', { name: s.name })), tonight.length > 0 && el('ul', { className: 'phrases heard' }, tonight.map((l) => { const key = `heard:${l.id}`; return el('li', {}, button('hear', null, () => { unlockAudio(); hush(); send({ type: 'phrase', key }); }, 'volume-2', { 'aria-label': t('Listen') }), el('div', {}, el('p', { className: 'say-it', lang: s.lang }, playing?.key === key && bars(), l.native), l.text && el('p', { className: 'sounds' }, l.text))); })),
