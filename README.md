@@ -2,7 +2,7 @@
 
 **A murder mystery on an Indian night train. Every passenger speaks a different language. You question them in yours. Tap Live translation, and your phone translates out loud with Sarvam AI.**
 
-### [Play it now: sleeper-class.vercel.app](https://sleeper-class.vercel.app)
+### [Play it now: sleeper-class.vercel.app](https://sleeper-class.vercel.app) · [Watch the 2-minute demo](https://x.com/NisargPatel5563/status/2137401781240111421)
 
 Walk through the coach, search it, and question five passengers from five different states. Speak Hindi, Gujarati, Tamil or eight other languages. Find the murderer before the train reaches the next station.
 
@@ -55,7 +55,7 @@ Tests build 2,000 random cases over all five storylines and check that exactly o
 
 Built for the Sarvam Year-End Hackathon, Open Initiative track.
 
-> **Status: day 3.** Online on Vercel. Full cases were played from boarding to the verdict in English, Hindi and Gujarati, at laptop and phone size, and all five storylines were opened with real Sarvam stories. Voices start 1 to 2 seconds after a question. All 60 phrases were spoken by Bulbul and recognised by Saaras. The first load is about 6 MB. Not tried yet: real phones.
+> **Status: day 4.** Online on Vercel. Full cases were played from boarding to the verdict in English, Hindi and Gujarati, at laptop and phone size, and all five storylines were opened with real Sarvam stories. Voices start 1 to 2 seconds after a question. All 60 phrases were spoken by Bulbul and recognised by Saaras. The first load is about 6 MB. Testers played it on their own phones, and the lag they found is fixed.
 
 ## Run it
 
