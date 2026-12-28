@@ -2,7 +2,7 @@
 
 **A murder mystery on an Indian night train. Every passenger speaks a different language. You question them in yours. Tap Live translation, and your phone translates out loud with Sarvam AI.**
 
-### [Play it now: sleeper-class.vercel.app](https://sleeper-class.vercel.app) · [Watch the 2-minute demo](https://x.com/NisargPatel5563/status/2137401781240111421)
+### [Play it now: sleeper-class.vercel.app](https://sleeper-class.vercel.app)
 
 Walk through the coach, search it, and question five passengers from five different states. Speak Hindi, Gujarati, Tamil or eight other languages. Find the murderer before the train reaches the next station.
 
