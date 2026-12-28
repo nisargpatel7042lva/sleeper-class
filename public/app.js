@@ -113,7 +113,7 @@ async function playNext() {
   if (mine !== run) return;
   playing = null; drawTalkers();
   if (queue.length) return playNext();
-  sound?.quiet(talk.wanted); meetNext(item);
+  sound?.quiet(talk.wanted);
 }
 
 async function play(item, mine) {
@@ -505,7 +505,7 @@ function showLine(id, ms) { const node = document.querySelector(`[data-line="${i
 // ---- the beginning: everybody says who they are ----
 
 const hellos = new Map(); // passenger -> { native, text, clips }
-let meet = null; let meetSharma = null; // meet = { at: which page, pages: ['victim', s1, …, 'all'], timer }
+let meet = null; let meetSharma = null; // meet = { at: which page, pages: ['victim', s1, …, 'all'] }. Only the player turns the page.
 function heardHello({ type, ...msg }) {
   const id = msg.id; if (!hellos.has(id)) hellos.set(id, { from: id }); const h = hellos.get(id);
   if ('audio' in msg) { (h.clips ??= {})[msg.part] = msg.audio; if (meet?.pages[meet.at] === id && partOf(h) === msg.part) queueHello(h); } else { Object.assign(h, msg, { id: `hello-${id}` }); if (meet) drawMeet(); }
@@ -515,18 +515,12 @@ function openMeet() {
   meet = { at: 0, pages: ['victim', ...[...state.suspects].sort((p, q) => seatX(p) - seatX(q)).map((s) => s.id), 'all'] };
   $('meet').hidden = false; document.body.classList.add('meeting'); turnPage(0); cover();
 }
-function closeMeet() { if (!meet) return; clearTimeout(meet.timer); meet = null; hush(); $('meet').hidden = true; document.body.classList.remove('meeting'); cover(); stage?.leaveFocus(); }
+function closeMeet() { if (!meet) return; meet = null; hush(); $('meet').hidden = true; document.body.classList.remove('meeting'); cover(); stage?.leaveFocus(); }
 function turnPage(at) {
-  clearTimeout(meet.timer); if (meet.at !== at) hush(); meet.at = at; const id = meet.pages[at];
+  if (meet.at !== at) hush(); meet.at = at; const id = meet.pages[at];
   // The picture catches up with the new state first.
   setTimeout(() => { if (meet?.pages[meet.at] === id) { if (id === 'all') stage?.visit('bay2'); else stage?.goTo(id, true); } }); drawMeet(); $('meet').scrollTop = 0;
   const h = hellos.get(id); if (h) queueHello(h);
-}
-// Moves on by itself a moment after somebody has finished speaking.
-function meetNext(item) {
-  if (!meet || meet.at >= meet.pages.length - 1) return; const id = meet.pages[meet.at];
-  if (item.from !== id && !(id === 'victim' && item.from === 'tte')) return;
-  clearTimeout(meet.timer); meet.timer = setTimeout(() => meet && turnPage(meet.at + 1), item.foreign && !translating ? 5000 : 1500); // time to ask for the translation
 }
 function drawMeet() {
   if (!meet) return; const id = meet.pages[meet.at]; const s = suspect(id); const v = state.victim; const h = hellos.get(id); const box = $('meet');
@@ -615,23 +609,55 @@ for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => openB
 // The detective's own notes. The game never fills them in: working out who fits is the game.
 let notes = {}; try { notes = JSON.parse(sessionStorage.getItem('notes')) ?? {}; } catch { /* private browsing */ }
 function note(key, value) { if (key) notes[key] = value; else notes = {}; try { sessionStorage.setItem('notes', JSON.stringify(notes)); } catch { /* private browsing */ } }
+// Red always points to a person, green always clears them.
 function marks(s) {
-  const fact = (kind, name, bad) => {
-    const key = `${s.id}|${kind}`; const now = notes[key]; const next = now === 'yes' ? 'no' : now ? null : 'yes';
-    return button(now ? (now === bad ? 'bad' : 'good') : '', `${t(name)}: ${now ? (now === 'yes' ? t('yes') : t('no')) : '?'}`, () => { note(key, next); drawBook(); $('page').querySelector(`[data-note="${key}"]`)?.focus(); }, null, { 'data-note': key });
+  const fact = (kind, name, points, clears) => {
+    const key = `${s.id}|${kind}`; const pick = (value, text) => button(value, text, () => { note(key, notes[key] === value ? null : value); drawBook(); $('page').querySelector(`[data-note="${key}|${value}"]`)?.focus(); }, null, { 'data-note': `${key}|${value}`, 'aria-pressed': String(notes[key] === value) });
+    return el('div', { className: 'fact', attrs: { role: 'group', 'aria-label': `${s.name}: ${t(name)}` } }, el('span', {}, t(name)), pick('red', points), pick('green', clears));
   };
-  return el('div', { className: 'marks' }, fact('proof', 'Can prove where they were', 'no'), fact('access', story().access, 'yes'), fact('mark', story().mark, 'yes'));
+  const mine = ['where', 'access', 'mark'].map((kind) => notes[`${s.id}|${kind}`]);
+  return el('div', { className: 'marks' }, fact('where', 'Where they were in the dark', t('No proof'), t('Proved')), fact('access', story().access, t('Yes'), t('No')), fact('mark', story().mark, t('Yes'), t('No')),
+    mine.includes('green') ? el('p', { className: 'sum green' }, icon('check'), t('You cleared this person.')) : mine.every((x) => x === 'red') && el('p', { className: 'sum red' }, icon('gavel'), t('All three marks point to this person.')));
 }
-// t('Can prove where they were')
+// t('Where they were in the dark')
+let guiding = true; try { guiding = localStorage.getItem('guided') !== '1'; } catch { /* private browsing */ }
+function setGuide(on) { guiding = on; if (!on) try { localStorage.setItem('guided', '1'); } catch { /* private browsing */ } drawBook(); if (on) $('page').scrollTop = 0; }
+function guide() {
+  if (!guiding) return button('second how', t('How to use this notebook'), () => setGuide(true), 'lightbulb');
+  const step = (...content) => el('li', {}, el('div', {}, ...content));
+  return el('section', { className: 'guide' }, el('h3', {}, t('How to use this notebook')), el('ol', {},
+    step(t('Question the passengers and collect clue cards. People can lie. Clue cards never do.')),
+    step(t('Each person has three questions. When a clue gives you the answer, tap red or green.')),
+    step(el('b', { className: 'key red' }, t('Red')), ' ', t('points to this person.'), ' ', el('b', { className: 'key green' }, t('Green')), ' ', t('clears this person.')),
+    step(t('One green mark is enough to clear somebody. Only the murderer has three red marks.'))),
+    el('div', { className: 'row' }, button('primary', t('Got it'), () => setGuide(false)), state.phase === 'hunt' && button('plainly', t('Show me the buttons again'), () => { closeBook(); openTour(); })));
+}
+// Who everybody is, and what connects them to the victim.
+function background() {
+  const v = state.victim; const row = (name, ...content) => el('div', {}, el('dt', {}, name), el('dd', {}, ...content)); const quote = (text) => `\u201c${text}\u201d`;
+  return [el('h2', {}, t('Who is who')), el('p', {}, t('Everything you know about the people on this train. It grows when you question them.')), el('ul', { className: 'people' },
+    el('li', { className: 'dead' }, photo('person', v.model), el('div', {}, el('h3', {}, v.name), el('p', { className: 'role' }, t('The victim')), el('p', {}, `${sentence(v.who)} ${sentence(v.nature)}`))),
+    state.suspects.map((s) => el('li', {}, photo('person', s.model), el('div', {}, el('h3', {}, s.name), el('p', { className: 'role' }, sentence(s.role)), el('dl', {},
+      row(t('Home'), s.home), row(t('Language'), s.langName === s.speaks ? s.speaks : `${s.langName} · ${s.speaks}`), row(t('Seat'), t('Compartment {number}.', { number: s.bay })),
+      row(t('How they knew {name}', { name: v.name }), quote(s.tie)),
+      row(t('Their trouble with {name}', { name: v.name }), s.motive ? quote(s.motive) : state.phase === 'hunt' ? button('ask-them', t('Ask {name}', { name: s.name }), () => go(s.id), 'message-circle') : '?'),
+      row(t('Where they were in the dark'), s.claim ? quote(s.claim) : '?'))))))];
+}
 function drawBook() {
   for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   const page = $('page'); const top = page.scrollTop; const left = state.total - state.clues.length;
-  if (tab === 'people') page.replaceChildren(el('h2', {}, t('Who did it?')), el('p', {}, t(story().rule), ' ', el('b', {}, t('Tap the marks under each person to note what you found out.'))),
-    el('ul', { className: 'suspects' }, state.suspects.map((s) => el('li', {}, photo('person', s.model), el('div', {}, el('h3', {}, s.name), el('p', { className: 'role' }, `${sentence(s.role)} ${t('From {state}.', { state: s.home })} ${t('Compartment {number}.', { number: s.bay })}`), el('p', { className: 'tie' }, s.tie), s.claim && el('p', { className: 'claim' }, el('b', {}, t('In the dark:')), ' ', s.claim), marks(s)),
+  if (tab === 'people') page.replaceChildren(el('h2', {}, t('Who did it?')), guide(), el('p', {}, t(story().rule)),
+    el('ul', { className: 'suspects' }, state.suspects.map((s) => el('li', {}, photo('person', s.model), el('div', {}, el('h3', {}, s.name), el('p', { className: 'role' }, `${sentence(s.role)} ${t('From {state}.', { state: s.home })} ${t('Compartment {number}.', { number: s.bay })}`), s.claim && el('p', { className: 'claim' }, el('b', {}, t('In the dark:')), ' ', s.claim), marks(s)),
       el('div', { className: 'do' }, state.phase === 'hunt' && button('second', t('Question'), () => go(s.id), 'message-circle'), ['hunt', 'accuse'].includes(state.phase) && button('second accuse', state.myVote === s.id ? t('Accused') : t('Accuse'), () => confirmAccuse(s), 'gavel', { 'aria-pressed': String(state.myVote === s.id) }))))));
-  if (tab === 'clues') page.replaceChildren(el('h2', {}, t('{found} of {total} clue cards', { found: state.clues.length, total: state.total })), el('p', {}, state.clues.length ? t('Tap a card to look at it closely. You do not need all of them to name the murderer.') : t('Search the train and question people. Every find becomes a card here.')), el('div', { className: 'cards' }, [...state.clues].reverse().map((c) => { const b = button('card', null, () => openCard(c)); b.append(cardPicture(c), el('h3', {}, c.title), el('p', {}, c.text)); if (c.by && state.players.length > 1) b.append(el('small', {}, t('Found by {name}', { name: c.by }))); return b; }), left > 0 && el('div', { className: 'card blank' }, t('{count} more to find', { count: left }))));
+  if (tab === 'background') page.replaceChildren(...background());
+  if (tab === 'clues') page.replaceChildren(el('h2', {}, t('{found} of {total} clue cards', { found: state.clues.length, total: state.total })), el('p', {}, state.clues.length ? t('Tap a card to look at it closely. You do not need all of them to name the murderer.') : t('Search the train and question people. Every find becomes a card here.')), state.phase === 'hunt' ? nextClues() : '', el('div', { className: 'cards' }, [...state.clues].reverse().map((c) => { const b = button('card', null, () => openCard(c)); b.append(cardPicture(c), el('h3', {}, c.title), el('p', {}, c.text)); if (c.by && state.players.length > 1) b.append(el('small', {}, t('Found by {name}', { name: c.by }))); return b; }), left > 0 && el('div', { className: 'card blank' }, t('{count} more to find', { count: left }))));
   if (tab === 'story') page.replaceChildren(el('h2', {}, state.title), caseText(), el('h2', {}, t('What to do next')), el('ul', { className: 'steps' }, state.leads.map((l) => el('li', {}, icon('footprints'), el('span', {}, el('b', {}, l.text), ' ', l.why)))));
   page.scrollTop = top;
+}
+// The clue page also says where the next cards are.
+function nextClues() {
+  const to = state.leads.filter((l) => l.where !== 'accuse' && leadTarget(l)).slice(0, 2);
+  return to.length ? el('section', { className: 'next-clues' }, el('h3', {}, t('Where to look next')), to.map((l) => el('div', {}, el('p', {}, el('b', {}, l.text), ' ', l.why), button('go', t('Take me there'), () => { closeBook(); go(leadTarget(l)); }, 'footprints')))) : '';
 }
 const caseText = () => el('div', { className: 'two file-in' }, photo('person', state.victim.model, 'face'), el('div', {}, el('p', {}, el('b', {}, `${state.victim.name}. ${sentence(state.victim.who)}`)), el('p', {}, sentence(state.victim.nature))));
 
@@ -639,6 +665,29 @@ function confirmAccuse(s) {
   $('found').replaceChildren(el('article', {}, el('div', { className: 'pic' }, photo('person', s.model)), el('h2', {}, t('Accuse {name}?', { name: s.name })), el('p', {}, t('This ends the investigation. You only get one try.')), el('div', { className: 'steps' }, button('primary', t('Yes, accuse {name}', { name: s.name }), () => { closeCard(); closeBook(); send({ type: 'accuse', target: s.id }); }), button('second', t('Not yet'), closeCard))));
   $('found').hidden = false; $('found').querySelector('.second').focus();
 }
+
+// ---- the first look round: where each button is ----
+
+let tour = null; // which step
+const TOUR = () => [
+  ['lead', t('What to do next'), t('This card always knows a good next step. Tap the red button and you walk there.')],
+  ['openClues', t('Clue cards'), t('Every clue you find is kept here, and it shows where to look next.')],
+  ['openBook', t('Notebook'), t('Read about the passengers, note what you found out, and accuse the murderer.')],
+  ['plan', t('The train'), t('Tap a part of the coach to walk there.')],
+].filter(([id]) => $(id).getClientRects().length);
+function openTour() { tour = 0; drawTour(); }
+function closeTour() { if (tour === null) return; tour = null; $('tour').hidden = true; try { localStorage.setItem('toured', '1'); } catch { /* private browsing */ } }
+function drawTour() {
+  if (tour === null) return; const steps = TOUR(); const step = steps[tour]; if (!step || state?.phase !== 'hunt') return closeTour();
+  const [id, name, text] = step; const last = tour === steps.length - 1; const box = $('tour'); box.hidden = false;
+  const card = el('article', {}, el('h2', {}, name), el('p', {}, text), el('div', { className: 'row' }, button('primary', last ? t('Start searching') : t('Next'), () => { tour++; drawTour(); }), !last && button('plainly', t('Skip'), closeTour), el('span', { className: 'of' }, `${tour + 1} / ${steps.length}`)));
+  const ring = el('i'); box.replaceChildren(ring, card);
+  const at = $(id).getBoundingClientRect(); const base = box.getBoundingClientRect(); const gap = 7; const below = at.top + at.height / 2 < base.top + base.height / 2;
+  Object.assign(ring.style, { left: `${at.left - base.left - gap}px`, top: `${at.top - base.top - gap}px`, width: `${at.width + gap * 2}px`, height: `${at.height + gap * 2}px` });
+  const left = Math.max(10, Math.min(base.width - card.offsetWidth - 10, at.left - base.left + at.width / 2 - card.offsetWidth / 2)); const top = below ? at.bottom - base.top + gap + 12 : at.top - base.top - gap - 12 - card.offsetHeight;
+  Object.assign(card.style, { left: `${left}px`, top: `${Math.max(8, Math.min(base.height - card.offsetHeight - 8, top))}px` }); card.querySelector('.primary').focus({ preventScroll: true });
+}
+addEventListener('resize', () => setTimeout(drawTour, 60));
 
 // ---- the big moments ----
 
@@ -726,7 +775,8 @@ function changePhase(from, to) {
   if (to === 'dark') { $('toasts').replaceChildren(); $('speech').replaceChildren(); setTimeout(() => state?.phase === 'dark' && sound?.thunder(), 600); setTimeout(() => state?.phase === 'dark' && sound?.scream(), 5200); }
   if (to === 'intro') remember(state.scene.story);
   if (to === 'hunt') $('speech').replaceChildren(); // they have just heard it
-  if (to !== 'hunt') { closeChat(); closeBook(); closeMap(); closeCard(); }
+  if (to === 'hunt') { let toured = null; try { toured = localStorage.getItem('toured'); } catch { /* private browsing */ } if (!toured) setTimeout(() => state?.phase === 'hunt' && !talkingTo && $('book').hidden && openTour(), 700); }
+  if (to !== 'hunt') { closeTour(); closeChat(); closeBook(); closeMap(); closeCard(); }
   if (to === 'accuse' || to === 'reveal') sound?.chime();
   sound?.pace({ lobby: 0, accuse: 0.45, reveal: 0 }[to] ?? 1);
 }

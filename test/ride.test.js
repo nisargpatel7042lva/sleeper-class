@@ -629,3 +629,17 @@ test('a review becomes one row in Notion', async () => {
   assert.equal(body.properties.Stars.number, 5); assert.equal(body.properties.Player.title[0].text.content, 'Asha'); assert.equal(body.properties.Review.rich_text[0].text.content.length, 2000); assert.ok(!('In English' in body.properties)); assert.equal(body.properties.Solved.checkbox, false);
   await assert.rejects(store.save(review), /401 API token is invalid/);
 });
+
+test('nothing at the start moves on by itself', async (t) => {
+  const { crew, rooms } = await station(t, { timing: { intro: undefined } }); const [a] = await crew('en-IN'); const room = rooms.get(a.code);
+  Object.assign(room.timing, { intro: null, brief: null });
+  a.send({ type: 'start' }); await a.phase('intro'); assert.equal(a.state.endsAt, null); await new Promise((r) => setTimeout(r, 120)); assert.equal(a.state.phase, 'intro');
+  a.send({ type: 'ready', phase: 'intro' }); await a.phase('brief'); assert.equal(a.state.endsAt, null); await new Promise((r) => setTimeout(r, 120)); assert.equal(a.state.phase, 'brief');
+  a.send({ type: 'ready', phase: 'brief' }); await a.phase('hunt'); assert.ok(a.state.endsAt > Date.now());
+});
+
+test('the background page learns about a quarrel only after the question', async (t) => {
+  const { crew, investigate, caseOf } = await station(t); const all = await crew('en-IN'); const [a] = all; await investigate(all);
+  const s = caseOf(a).suspects[0]; const seen = () => a.state.suspects.find((x) => x.id === s.id).motive; assert.equal(seen(), null);
+  await ask(a, s.id, 'victim'); await a.until('the quarrel', () => seen() === s.motive); assert.ok(a.state.suspects.filter((x) => x.id !== s.id).every((x) => x.motive === null));
+});

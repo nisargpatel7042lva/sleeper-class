@@ -18,9 +18,9 @@ const BLOCKED = {
 const PHONE_LIKE = /(?:\p{Nd}[\s\-.,]*){8,}/u;
 
 const DEFAULT_TIMING = {
-  intro: 120_000, // meet the passengers
+  intro: null, // meet the passengers, for as long as the player likes
   dark: 9_000, // the lights fail, somebody screams
-  brief: 45_000, // read the case file
+  brief: null, // read the case file: the player starts the investigation
   hunt: 600_000, // walk around, search, ask
   accuse: 45_000,
   goneAfter: 60_000,
@@ -85,7 +85,8 @@ export class Room {
     this.speech = new Map(save.speech.map((r) => [r.id, this.record({ ...r, heardBy: new Set(r.heardBy), ready: Promise.resolve() })]));
     this.story = this.phase === 'lobby' && !c.written ? this.writeStory(c) : Promise.resolve();
     const next = { intro: () => this.dark(), dark: () => this.brief(), brief: () => this.hunt(), hunt: () => this.accuseNow(), accuse: () => this.reveal() }[this.phase];
-    if (next) this.phaseTimer = setTimeout(next, Math.max(0, this.endsAt - Date.now()));
+    if (!this.timing[this.phase]) this.endsAt = null; // the player decides when to go on
+    if (next && this.endsAt) this.phaseTimer = setTimeout(next, Math.max(0, this.endsAt - Date.now()));
     if (this.phase === 'hunt') this.reminders();
   }
 
@@ -222,7 +223,7 @@ export class Room {
       // Who is on the train. The solution is never sent before the end.
       suspects: c.suspects.map((s) => {
         const b = board.get(s.id);
-        return { id: s.id, name: s.name, model: s.model, gender: s.gender, seat: s.seat, bay: s.bay, lang: s.lang, speaks: LANGUAGES[s.lang].native, ...(playing ? { role: tr(s.role), home: tr(s.home), tie: tr(s.tie), claim: tr(b.claim), alibi: b.alibi, weapon: b.weapon, trace: b.trace, questions: questionsFor(c, s, has, this.asked).map((q) => ({ ...q, text: tr(q.text) })) } : {}) };
+        return { id: s.id, name: s.name, model: s.model, gender: s.gender, seat: s.seat, bay: s.bay, lang: s.lang, speaks: LANGUAGES[s.lang].native, langName: LANGUAGES[s.lang].name, ...(playing ? { role: tr(s.role), home: tr(s.home), tie: tr(s.tie), motive: this.asked.has(`${s.id}|victim`) ? tr(s.motive) : null, claim: tr(b.claim), alibi: b.alibi, weapon: b.weapon, trace: b.trace, questions: questionsFor(c, s, has, this.asked).map((q) => ({ ...q, text: tr(q.text) })) } : {}) };
       }),
       tte: TTE,
       victim: { name: c.victim.name, model: c.victim.model, ...(playing ? { who: tr(c.victim.who), nature: tr(c.victim.nature) } : {}) },
@@ -263,7 +264,7 @@ export class Room {
   // Every text on the screen now, in each detective's language.
   texts() {
     const c = this.case;
-    return [c.title, c.victim.who, c.victim.nature, ...c.suspects.flatMap((s) => [s.role, s.home, s.tie]), ...this.claims.values(),
+    return [c.title, c.victim.who, c.victim.nature, ...c.suspects.flatMap((s) => [s.role, s.home, s.tie, this.asked.has(`${s.id}|victim`) && s.motive]), ...this.claims.values(),
       ...[...this.has].flatMap((id) => [this.cards[id].title, this.cards[id].text, this.cards[id].means]),
       ...leads(c, this.has, this.claims.size).flatMap((l) => [l.ask, l.text, l.why]), // the hint too, so that it is there at once
       ...c.suspects.flatMap((s) => questionsFor(c, s, this.has, this.asked).map((q) => q.text)),
