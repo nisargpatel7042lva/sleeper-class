@@ -76,7 +76,7 @@ Phones only allow the microphone on `https` pages, so use the live link on a pho
 
 ### Put it on Vercel
 
-Import the repository on Vercel, add `SARVAM_API_KEY` under Environment Variables, and deploy. `vercel.json` has the rest: the page is served as plain files, and the live part runs as one function in Mumbai, close to Sarvam.
+Import the repository on Vercel, add `SARVAM_API_KEY` under Environment Variables, and deploy. `vercel.json` has the rest: the page is served as plain files, and the live part runs as one function in Mumbai, close to Sarvam. To collect the reviews players leave after a case, add `NOTION_API_KEY` and `NOTION_REVIEWS_ID` too. Without them, the game does not ask for a review.
 
 Vercel's free plan ends every live connection after five minutes, and a ride takes longer. So the browser keeps an encrypted copy of its own ride and moves to a new connection in a quiet moment. The same happens when a phone loses its network: what was said or tapped is sent again, and nothing is done twice. Any server can continue from that copy, no database is needed, and nobody can read the murderer's name in it.
 
