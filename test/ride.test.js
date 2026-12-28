@@ -622,10 +622,10 @@ test('without a place to keep reviews, the game does not ask for one', async (t)
 });
 
 test('a review becomes one row in Notion', async () => {
-  const sent = []; const answers = [429, 200, 401]; const fetch = async (url, options) => { sent.push({ url, ...options, body: JSON.parse(options.body) }); const status = answers.shift(); return { status, ok: status < 300 }; };
+  const sent = []; const answers = [429, 200, 401]; const fetch = async (url, options) => { sent.push({ url, ...options, body: JSON.parse(options.body) }); const status = answers.shift(); return { status, ok: status < 300, json: async () => ({ message: 'API token is invalid.' }) }; };
   const store = createReviews({ key: 'k', database: 'd', fetch, wait: 1 }); const review = { name: 'Asha', stars: 5, words: 'x'.repeat(3000), english: '', language: 'Odia', solved: false, score: 90, story: 'S', device: 'Laptop' };
   await store.save(review); assert.equal(sent.length, 2); const { url, headers, body } = sent[1];
   assert.equal(url, 'https://api.notion.com/v1/pages'); assert.equal(headers.authorization, 'Bearer k'); assert.equal(body.parent.data_source_id, 'd');
   assert.equal(body.properties.Stars.number, 5); assert.equal(body.properties.Player.title[0].text.content, 'Asha'); assert.equal(body.properties.Review.rich_text[0].text.content.length, 2000); assert.ok(!('In English' in body.properties)); assert.equal(body.properties.Solved.checkbox, false);
-  await assert.rejects(store.save(review), /401/);
+  await assert.rejects(store.save(review), /401 API token is invalid/);
 });
