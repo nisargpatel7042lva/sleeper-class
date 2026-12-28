@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { serveFile } from './files.js';
+import { createReviews } from './reviews.js';
 import { createMockSarvam, createSarvam } from './sarvam.js';
 
 const mock = process.argv.includes('--mock');
@@ -14,6 +15,7 @@ const { http } = createApp({
   serve: serveFile,
   secret: key, // so that rides survive a restart
   maxPerDay: Number(process.env.MAX_MESSAGES_PER_DAY) || 1000,
+  reviews: createReviews({ key: process.env.NOTION_API_KEY?.trim(), database: process.env.NOTION_REVIEWS_ID?.trim() }),
   log: (...args) => console.log(new Date().toISOString().slice(11, 19), ...args),
 });
 http.listen(port, () => console.log(`Sleeper Class is at http://localhost:${port}${mock ? ' (mock mode: no real translation or voice)' : ''}`));

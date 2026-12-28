@@ -12,7 +12,7 @@ const IDLE = 15 * 60_000;
 
 // `serve` sends the page itself. `path` is where the live connection is, or null for any address.
 // `swapAfter` is for hosts that cut every connection after a while: the browser is asked to move to a new one before that.
-export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, serve, path = '/ws', secret = randomBytes(32), swapAfter = 0 }) {
+export function createApp({ sarvam, timing, maxPerDay = 1000, reviews = null, log = () => {}, serve, path = '/ws', secret = randomBytes(32), swapAfter = 0 }) {
   const seal = createSeal(secret);
   const rooms = new Map();
   let day = '';
@@ -40,7 +40,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
     rooms.set(code, room);
     return room;
   }
-  const options = (code) => ({ sarvam, timing, budget, seal: seal.close, log: (...a) => log(code, ...a) });
+  const options = (code) => ({ sarvam, timing, budget, reviews, seal: seal.close, log: (...a) => log(code, ...a) });
 
   // The browser keeps a sealed copy of its ride. If this server does not know the ride, or knows an older version of it, the copy is used.
   function resume(msg, send) {
@@ -70,7 +70,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
     const joined = () => send({ type: 'joined', code: room.code, token: player.token, you: player.id, seq: player.seq });
 
     async function talk(input, to) {
-      const me = player; const result = await (to?.startsWith('phrase:') && input.audio ? room.practise(me, to.slice(7), input) : to ? room.ask(me, to, input) : room.say(me, input));
+      const me = player; const result = await (to === 'review' && input.audio ? room.dictate(me, input) : to?.startsWith('phrase:') && input.audio ? room.practise(me, to.slice(7), input) : to ? room.ask(me, to, input) : room.say(me, input));
       if (result.error) me.send({ type: 'problem', text: result.error });
       me.send({ type: 'sent' });
     }
@@ -148,6 +148,7 @@ export function createApp({ sarvam, timing, maxPerDay = 1000, log = () => {}, se
         case 'guess': return room.guess(player, Number(msg.id), msg.choice);
         case 'heard': return room.phase === 'reveal' ? room.heardFrom(player, String(msg.from)) : undefined;
         case 'phrase': return room.sayPhrase(player, String(msg.key));
+        case 'review': return room.review(player, msg);
         case 'start': return room.start();
         case 'ready': return room.markReady(player, String(msg.phase));
         case 'accuse': return room.vote(player, String(msg.target));

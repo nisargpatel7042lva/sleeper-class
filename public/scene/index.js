@@ -339,9 +339,9 @@ export class Stage {
   slip(dx) { const { me } = this; for (const n of [0.02, -0.02]) if (inside(me.x + dx, me.z + n * 8)) { me.z += n; return; } }
 
   view(dt) {
-    // While a panel covers the right side of the screen, the picture slides left so the person stays in the open part.
-    const covered = innerWidth > innerHeight ? (this.covered ?? 0) / 2 : 0; const slid = this.slid ?? 0; this.slid = Math.abs(covered - slid) < 0.002 ? covered : ease(slid, covered, 5, dt);
-    if (this.slid) this.camera.setViewOffset(innerWidth, innerHeight, this.slid * innerWidth, 0, innerWidth, innerHeight); else if (this.camera.view?.enabled) this.camera.clearViewOffset();
+    // While a panel covers the right side or the bottom of the screen, the picture slides away from it, so the person stays in the open part.
+    const slide = (now, to) => (Math.abs(to - now) < 0.002 ? to : ease(now, to, 5, dt)); const slid = (this.slid ??= { x: 0, y: 0 }); slid.x = slide(slid.x, (this.covered?.x ?? 0) / 2); slid.y = slide(slid.y, (this.covered?.y ?? 0) / 2);
+    if (slid.x || slid.y) this.camera.setViewOffset(innerWidth, innerHeight, slid.x * innerWidth, slid.y * innerHeight, innerWidth, innerHeight); else if (this.camera.view?.enabled) this.camera.clearViewOffset();
     const { me, camera } = this; const t = this.t;
     const bob = Math.sin(this.paces) * 0.018 * this.walking; const moving = this.world.speed / 19;
     const eye = v(me.x + Math.sin(t * 1.7) * 0.004 * moving, EYES + bob + Math.sin(t * 11) * 0.0022 * moving, me.z + Math.sin(t * 2.3) * 0.007 * moving);
@@ -350,7 +350,7 @@ export class Stage {
       // Lean in to about the height of the other person's eyes.
       const at = this.focus.person ? this.focus.person.headAt(this.focus.at) : this.focus.at;
       const goal = at.clone().add(eye.clone().sub(at).setY(0).normalize().multiplyScalar(this.focus.person ? 0.92 : 0.62)); goal.y = this.focus.person ? at.y + 0.05 : at.y + 0.62;
-      this.lean = ease(this.lean ?? 0, 1, 3.2, dt); this.leanTo = goal; this.leanAt = at.clone(); if (this.focus.person) this.leanAt.y -= innerWidth < innerHeight ? 0.25 : 0.1;
+      this.lean = ease(this.lean ?? 0, 1, 3.2, dt); this.leanTo = goal; this.leanAt = at.clone(); if (this.focus.person) this.leanAt.y -= 0.1;
       const d = at.clone().sub(eye); me.r = wrap(me.r + wrap(Math.atan2(d.x, d.z) - me.r) * (1 - Math.exp(-4 * dt))); me.pitch = ease(me.pitch, Math.atan2(d.y, Math.hypot(d.x, d.z)), 4, dt); fov = Math.min(this.fov, innerWidth < innerHeight ? 70 : 50);
     } else this.lean = ease(this.lean ?? 0, 0, 5, dt);
     camera.position.copy(eye); camera.rotation.set(me.pitch, me.r + Math.PI, Math.sin(t * 1.3) * 0.0022 * moving, 'YXZ');

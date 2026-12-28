@@ -6,6 +6,7 @@ import { languageOf } from './sarvam.js';
 import { chat, findTopic, greet, perform } from './suspects.js';
 
 export const MAX_PLAYERS = 4;
+const REVIEW_LOST = { error: 'Your review could not be sent. Please try again.' };
 const BLOCKED = {
   contact: 'Please do not share or ask for contact details or money here. That message was not sent.',
   sexual: 'That message was not sent. Please keep it friendly.',
@@ -30,7 +31,7 @@ const HEARD = 10; // points for understanding an answer without the translation
 const START = [{ x: 3.1, z: 0.6 }, { x: 4.0, z: 0.45 }, { x: 5.0, z: 0.6 }, { x: 6.2, z: 0.5 }];
 
 export class Room {
-  constructor(code, { sarvam, timing = {}, budget = () => true, log = () => {}, seal = null, save = null, seen = [] }) {
+  constructor(code, { sarvam, timing = {}, budget = () => true, reviews = null, log = () => {}, seal = null, save = null, seen = [] }) {
     this.played = seen; // the storylines this detective had on earlier journeys
     this.code = code;
     this.sarvam = sarvam;
@@ -48,6 +49,7 @@ export class Room {
     this.closed = false;
     this.phraseVoices = new Map();
     this.seal = seal;
+    this.reviews = reviews;
     this.rev = 0; // goes up with every saved copy
     this.pending = 0; // things being said or translated right now
     if (save) this.restore(save); else this.newCase();
@@ -231,7 +233,7 @@ export class Room {
       clues: [...has].map((id) => ({ id, title: tr(this.cards[id].title), text: tr(this.cards[id].text), means: tr(this.cards[id].means), about: this.cards[id].about, icon: this.cards[id].icon, by: this.foundBy.get(id) ?? null })),
       total: Object.keys(this.cards).length,
       leads: searching ? this.steps().map((l) => ({ ...l, text: tr(l.text), why: tr(l.why) })) : [], secretOpen: secretOpen(has, this.claims.size),
-      myVote: this.votes.get(me.id) ?? null, ready: this.ready.has(me.id),
+      myVote: this.votes.get(me.id) ?? null, ready: this.ready.has(me.id), reviews: Boolean(this.reviews), reviewed: me.reviewed === this.round,
       result: this.phase === 'reveal' ? { ...this.result, who: tr(this.result.who), why: tr(this.result.why), proofs: this.result.proofs.map(tr) } : null,
     };
   }
@@ -510,6 +512,33 @@ export class Room {
       player.send({ type: 'said', key, text, good: likeness(text, p.say) >= 0.6 });
       return { ok: true };
     } catch (err) { this.log('practice failed', err.message); return { error: this.explain(err) }; }
+  }
+
+  // ---- what the player thinks of the game ----
+
+  async review(player, { stars, text, phone }) {
+    if (!this.reviews || this.phase !== 'reveal' || player.reviewed === this.round || !(Number.isInteger(stars) && stars >= 1 && stars <= 5)) return;
+    const round = this.round; const words = String(text ?? '').trim().slice(0, 1000); const lang = words ? languageOf(words, player.lang) : player.lang; const c = this.case; const solved = Boolean(this.result?.caught);
+    player.reviewed = round; // a second tap while this one is on its way does nothing
+    try {
+      const english = words && lang !== 'en-IN' && this.budget() ? await this.sarvam.translate(words, lang, 'en-IN', player.voice).catch((err) => { this.log('review not translated', err.message); return ''; }) : words;
+      await this.reviews.save({ name: player.name, stars, words, english, language: LANGUAGES[lang].name, solved, score: player.score, story: c.title, device: phone === true ? 'Phone' : 'Laptop' });
+    } catch (err) {
+      this.log('review not saved', err.message); if (player.reviewed === round) player.reviewed = null;
+      player.send({ type: 'problem', text: REVIEW_LOST.error });
+    }
+    if (!this.closed) player.send(this.view(player));
+  }
+  // A review can be spoken. Saaras writes it down, and the player can still change it before it is sent.
+  async dictate(player, { audio, mime }) {
+    if (!this.reviews || this.phase !== 'reveal') return { error: 'You cannot ask that yet.' };
+    if (!this.budget()) return { error: 'The train has reached its message limit for today.' };
+    try {
+      const { text } = await this.sarvam.transcribe(audio, mime, player.lang);
+      if (!text) return { error: 'I could not hear any words. Hold the button and speak a little longer.' };
+      player.send({ type: 'dictated', text });
+      return { ok: true };
+    } catch (err) { this.log('dictation failed', err.message); return { error: this.explain(err) }; }
   }
 
   // ---- detectives talking to each other ----

@@ -8,6 +8,7 @@ import { serveFile } from '../server/files.js';
 import { LANGUAGES } from '../server/languages.js';
 import { MEANS, PHRASES, likeness } from '../public/phrases.js';
 import { THINGS, answer, applyStory, clueCards, covered, leads, plot, questionsFor, quiz, solution, topicsFor } from '../server/mystery.js';
+import { createReviews } from '../server/reviews.js';
 import { createMockSarvam, createSarvam, languageOf } from '../server/sarvam.js';
 import { createSeal } from '../server/seal.js';
 import { ALIBIS, LIES, PAPERS, SPOTS, STORIES } from '../server/stories.js';
@@ -600,4 +601,31 @@ test('every button and message has words in all ten languages', async () => {
     for (const text of texts) assert.equal(holes(words[text] ?? 'missing'), holes(text), `${lang}: ${text}`);
     assert.deepEqual(texts.filter((s) => !words[s]), [], lang);
   }
+});
+
+test('a review is asked for after the case, translated, and kept once', async (t) => {
+  const kept = []; let broken = true; const reviews = { async save(r) { if (broken) { broken = false; throw new Error('away'); } kept.push(r); } };
+  const { rooms, crew, investigate } = await station(t, { reviews }); const all = await crew('hi-IN'); const [a] = all; await investigate(all);
+  a.send({ type: 'review', stars: 5, text: 'too early' }); assert.equal(a.state.reviews, true); assert.equal(a.state.reviewed, false);
+  const c = rooms.get(a.code).case; a.send({ type: 'accuse', target: c.killer }); await a.phase('reveal');
+  for (const stars of [0, 6, 2.5, '5', null]) a.send({ type: 'review', stars, text: 'no' });
+  a.send({ type: 'voice', mime: 'audio/webm', to: 'review' }); a.send(Buffer.from('hello')); assert.match((await a.message('dictated words', (m) => m.type === 'dictated')).text, /5 bytes/);
+  const words = 'खेल बहुत अच्छा है'; a.send({ type: 'review', stars: 4, text: ` ${words} `, phone: true });
+  await a.message('the problem', (m) => m.type === 'problem' && /review could not be sent/.test(m.text)); assert.equal(kept.length, 0);
+  a.send({ type: 'review', stars: 4, text: words, phone: true }); a.send({ type: 'review', stars: 1, text: 'twice' }); await a.until('thanks', () => a.state.reviewed);
+  assert.deepEqual(kept, [{ name: 'Asha', stars: 4, words, english: `[en] ${words}`, language: 'Hindi', solved: true, score: a.state.players[0].score, story: c.title, device: 'Phone' }]);
+});
+
+test('without a place to keep reviews, the game does not ask for one', async (t) => {
+  const { crew } = await station(t); const [a] = await crew('en-IN'); assert.equal(a.state.reviews, false);
+  assert.equal(createReviews({ key: '', database: 'x' }), null); assert.equal(createReviews({ key: 'x' }), null);
+});
+
+test('a review becomes one row in Notion', async () => {
+  const sent = []; const answers = [429, 200, 401]; const fetch = async (url, options) => { sent.push({ url, ...options, body: JSON.parse(options.body) }); const status = answers.shift(); return { status, ok: status < 300 }; };
+  const store = createReviews({ key: 'k', database: 'd', fetch, wait: 1 }); const review = { name: 'Asha', stars: 5, words: 'x'.repeat(3000), english: '', language: 'Odia', solved: false, score: 90, story: 'S', device: 'Laptop' };
+  await store.save(review); assert.equal(sent.length, 2); const { url, headers, body } = sent[1];
+  assert.equal(url, 'https://api.notion.com/v1/pages'); assert.equal(headers.authorization, 'Bearer k'); assert.equal(body.parent.data_source_id, 'd');
+  assert.equal(body.properties.Stars.number, 5); assert.equal(body.properties.Player.title[0].text.content, 'Asha'); assert.equal(body.properties.Review.rich_text[0].text.content.length, 2000); assert.ok(!('In English' in body.properties)); assert.equal(body.properties.Solved.checkbox, false);
+  await assert.rejects(store.save(review), /401/);
 });
