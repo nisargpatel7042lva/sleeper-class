@@ -6,6 +6,8 @@
 
 Walk through the coach, search it, and question five passengers from five different states. Speak Hindi, Gujarati, Tamil or eight other languages. Find the murderer before the train reaches the next station.
 
+**Are you the one who always wants to work out who did it, like Sherlock Holmes? Then this case is yours.**
+
 ![Questioning a passenger: they answer in their own language, and the detective's phone shows and speaks the translation](docs/questioning.jpg)
 
 ## The game
@@ -31,7 +33,9 @@ On a phone you choose how to hold it: sideways, with the person on one side and 
 
 ## Why it is useful
 
-People who share a train in India often do not share a language. This is a murder mystery you solve by listening to people who speak other Indian languages, and you leave knowing a few phrases of each. It is not a language course. It helps you pick up phrases and get used to hearing other languages, and it shows that a phone with Sarvam AI is enough to talk to people from other states. Your phrases are kept on your device, and every ride brings other languages out of ten.
+Move to another state for college or work, and you can spend months around people you cannot follow. It is easy to tune their languages out, because nothing makes you listen. Sleeper Class is for students and workers who move, for travellers, and for anyone who wants to get used to the languages around them.
+
+This is a murder mystery you solve by listening to people who speak other Indian languages, and you leave knowing a few phrases of each. It is not a language course. It helps you pick up phrases and get used to hearing other languages, and it shows that a phone with Sarvam AI is enough to talk to people from other states. Your phrases are kept on your device, and every ride brings other languages out of ten.
 
 ![Learning to greet the passengers: tap to listen, tap the microphone to say it yourself](docs/phrases.jpg)
 
@@ -113,9 +117,10 @@ The safety check and the translations run at the same time, but nothing is deliv
 
 ## Privacy
 
-- Listeners hear a computer voice, never the speaker's recording.
-- This app does not write speech, transcripts or names to disk. A ride lives in memory and is removed about 10 minutes after the last activity once everyone has gone.
-- Speech and text are sent to Sarvam AI for processing.
+- Speech and text are sent to Sarvam AI for processing. Your recording is never played to anybody.
+- The game server does not save speech, transcripts or names. A ride lives in its memory and is removed about 10 minutes after you leave. Your browser tab keeps an encrypted copy, so that the ride can continue after a lost connection.
+- **Reviews are the exception.** If you choose to send one after a case, your detective name, stars, words, language, score, storyline, whether you solved it, and phone or laptop are saved in a private Notion database.
+- The live site counts visits with Vercel Web Analytics.
 - Messages that look like phone numbers are blocked.
 
 ## Code
@@ -124,6 +129,7 @@ The safety check and the translations run at the same time, but nothing is deliv
 - `server/mystery.js`: the cases, the clues, the suggestions and the proof
 - `server/suspects.js`: how a suspect understands a question and answers it
 - `server/room.js`: the rules of a ride, and how messages reach everyone
+- `server/reviews.js`: saves the reviews that players choose to send
 - `server/seal.js`: locks the copy of a ride that the browser keeps
 - `server/files.js`: the files the browser may load
 - `api/ws.js`: the live part on Vercel
