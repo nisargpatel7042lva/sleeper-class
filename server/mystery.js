@@ -2,7 +2,7 @@
 // The solution (who was where, who could take the weapon, who left the trace) is worked out here in code,
 // so a case can always be solved. The kinds of murder are in stories.js. Sarvam then writes the people and their reasons.
 import { randomInt } from 'node:crypto';
-import { ALIBIS, FIBS, LIES, PAPERS, QUARRELS, SPOTS, STORIES, TOGETHER } from './stories.js';
+import { ALIBIS, FIBS, LIES, PAPERS, QUARRELS, SPOTS, STORIES, TIES, TOGETHER } from './stories.js';
 
 export const pick = (list) => list[randomInt(list.length)];
 export function shuffle(list) {
@@ -163,6 +163,10 @@ export function plot(seen = []) {
     killer: killer.id, liar: liar.id, pair: [one.id, two.id], helper: helper.id,
     could: { weapon: [killer.id, weaponToo.id], trace: [killer.id, traceToo.id], place: [killer.id, liar.id] },
   };
+  // Everybody has an old story with the next one in the row. The cast was mixed before the roles were given, so this says nothing about them.
+  c.ties = shuffle(TIES.map((_, i) => i)).slice(0, 5).map((tie, i) => ({ tie, from: cast[i].id, to: cast[(i + 1) % 5].id }));
+  // The murderer sounds helpful, and sends the detective after somebody who never left their seat.
+  c.blamed = [weaponToo, traceToo].find((s) => c.pair.includes(s.id)).id;
   c.person = (id) => cast.find((s) => s.id === id);
   applyTheme(c, pick(THEMES));
   return c;
@@ -258,6 +262,15 @@ export const THINGS = ['body', 'diary', 'bin', 'register', 'luggage', 'fuse', 's
 
 const capital = (text) => text.replace(/(^|[.!?]"? )([a-z])/g, (_, before, letter) => before + letter.toUpperCase());
 
+// The old story that this person tells, or the one that is told about them.
+const storyOf = (c, side, id) => {
+  const t = c.ties?.find((x) => x[side] === id); if (!t) return null;
+  const [a, b] = [t.from, t.to].map((x) => { const s = c.person(x); return { ...s, ...pronouns(s.gender) }; }); const tie = TIES[t.tie];
+  return { id: `tie-${a.id}`, title: tie.title, a, b, told: tie.a(a, b, c.victim), reply: tie.b(a, b, c.victim) };
+};
+// What the detective knows about the old stories of one person, for the notebook.
+export const storiesOf = (c, s, has) => ['from', 'to'].map((side) => [side, storyOf(c, side, s.id)]).filter(([, x]) => x && has.has(x.id)).map(([side, x]) => ({ with: side === 'from' ? x.b.name : x.a.name, title: x.title }));
+
 // Each clue: what the card says, and what it proves on the board.
 export function clueCards(c) {
   const n = (id) => c.person(id).name;
@@ -280,6 +293,8 @@ export function clueCards(c) {
     quarrel: { title: 'A quarrel', text: fill(QUARRELS[c.quarrel].card(n(c.helper), v), v), means: `${v.name} had found out something. ${paper.name} may say what.`, about: [c.helper], icon: 'person' },
     truth: { title: `Nobody was ${c.lie.at}`, text: `${liar} was really ${c.lie.hid}, and saw nobody else there.`, means: `Did anybody else tell you that they were ${c.lie.at}?`, about: [c.liar], icon: 'person', proves: { clear: [c.liar] } },
   };
+  if (c.blamed) cards.steps = { title: 'Steps in the dark', text: `${n(c.killer)} heard somebody walk past in the dark, and thinks that it was ${n(c.blamed)}.`, means: `Can anybody else say where ${n(c.blamed)} was?`, about: [c.killer, c.blamed], icon: 'person' };
+  for (const s of c.suspects) { const x = storyOf(c, 'from', s.id); if (x) cards[x.id] = { title: x.title, text: `${x.a.name} told you: ${x.told}`, means: `This is an old story, not a proof. What does ${x.b.name} say about it?`, about: [x.a.id, x.b.id], icon: 'person' }; }
   for (const k of Object.values(cards)) { k.title = capital(k.title); k.text = capital(k.text); k.means = capital(k.means); }
   for (const k of Object.values(cards)) k.about = seated(k.about ?? []);
   return cards;
@@ -313,8 +328,13 @@ export function answer(c, s, topic, has) {
       if (s.id === c.helper) return { say: `Before the lights went out, ${v.name} was quarrelling with somebody in a low voice. ${v.He} said: "${QUARRELS[c.quarrel].said}" I could not hear who it was.`, clue: 'quarrel' };
       if (caught) return { say: `I will tell you the truth now. I was ${lie.hid}. ${c.secret.admit} And listen. ${lie.exposed}`, clue: 'truth', claim: true };
       if (isLiar) return { say: FIBS[c.fib].again };
-      return { say: 'It was completely dark. I heard the scream, like everyone else. I saw nobody.' };
+      if (!c.blamed) return { say: 'It was completely dark. I heard the scream, like everyone else. I saw nobody.' };
+      return { say: `Somebody walked past me in the dark. I did not see a face, but I think it was ${n(c.blamed)}.`, clue: 'steps' };
     case 'victim': return { say: `${s.tie} ${s.motive} But I did not kill ${v.him}.`, motive: true };
+    case 'know': {
+      const x = storyOf(c, 'from', s.id);
+      return x ? { say: `Yes, I have known ${x.b.name} for a long time. ${x.told}`, clue: x.id } : { say: 'I met the others tonight, on this train. I do not know them well.' };
+    }
     case 'self': return { say: `I am ${s.name}, ${s.role}. ${s.tie}` };
     // Nobody in the game may pretend to be human.
     case 'human': return { say: 'I am not a real person. I am an AI character in this game.' };
@@ -334,14 +354,17 @@ export function answer(c, s, topic, has) {
     case 'about': {
       const o = c.person(target);
       if (!o || o === s) return answer(c, s, 'self', has);
+      const mine = storyOf(c, 'from', s.id); const theirs = storyOf(c, 'to', s.id);
+      if (mine?.b.id === o.id) return answer(c, s, 'know', has);
+      if (theirs?.a.id === o.id) return { say: has.has(theirs.id) ? theirs.reply : `${o.name} and I have known each other for a long time. Ask ${theirs.a.him} how. I would like to hear that story too.` };
       if (c.pair.includes(s.id) && c.pair.includes(o.id)) return answer(c, s, 'where', has);
       return { say: `${o.name} is ${o.role}. ${v.name} made life hard for all of us, and for ${o.name} too. Ask ${o.gender === 'female' ? 'her' : 'him'} where ${o.gender === 'female' ? 'she' : 'he'} was in the dark.` };
     }
     // Everybody feels the same and suspects somebody, so neither answer says anything about who did it.
     case 'feel': return { say: [`Yes, I am afraid. ${v.name} was killed only a few steps from my seat.`, 'I am shocked. I will not close my eyes tonight. Would you?', 'My hands are shaking. A murderer is on this train with us, and all the doors are locked.'][c.suspects.indexOf(s) % 3] };
     case 'suspect': {
-      const o = c.suspects[(c.suspects.indexOf(s) + 1) % 5]; const [he, him] = o.gender === 'female' ? ['she', 'her'] : ['he', 'him'];
-      return { say: `I do not know who did it, and I will not blame anybody without proof. But ${o.name} was angry with ${v.name} too. Ask ${him} what ${he} thought of ${v.him}.` };
+      const o = c.suspects[(c.suspects.indexOf(s) + 1) % 5]; const { him } = pronouns(o.gender);
+      return { say: `I do not know who did it, and I will not blame anybody without proof. But ${o.name} was angry with ${v.name} too. Ask me how I know ${him}.` };
     }
     case 'accuse':
       if (caught && !has.has('truth')) return answer(c, s, 'where', has);
@@ -356,6 +379,7 @@ export function topicsFor(c, s, has) {
     where: 'where the suspect was, or what they were doing, when the lights went out; their alibi; whether they lied about it',
     saw: 'what they saw or heard; whether they noticed anybody or anything strange',
     victim: `how they knew the victim ${c.victim.name}, what they thought of ${c.victim.him}, whether they had a reason, quarrel or anger`,
+    know: 'whether they know any of the other passengers, or have an old friend, enemy, debt or story among them, when no passenger is named',
     self: 'who they are, their name, their work, why they are travelling',
     human: 'whether they are a real person, a human, a robot, a computer or an AI',
     accuse: `the detective says that ${s.name} is the murderer, or asks whether ${s.name} did it ("Did you kill him?", "It was you!")`,
@@ -379,6 +403,9 @@ export function questionsFor(c, s, has, asked) {
     ['saw', 'Did you see or hear anything?'],
     ['victim', `How did you know ${c.victim.name}?`],
   ];
+  if (c.ties) q.push(['know', 'Do you know anybody else on this train?']);
+  const told = storyOf(c, 'to', s.id);
+  if (told && has.has(told.id)) q.push([`about:${told.a.id}`, `${told.a.name} told me an old story about you. Is it true?`]);
   if (has.has('truth')) q.push(['place', `Who was ${c.lie.at}?`]);
   if (has.has('secret')) q.push(['secret', `Do you know this thing: ${c.secret.name}?`]);
   if (has.has('bin')) q.push(['weapon', STORIES[c.story].register.ask]);
@@ -404,7 +431,7 @@ const YES = 'Yes, but I did nothing wrong.'; const NO = 'No, that was not me.'; 
 export function quiz(c, s, topic, has) {
   const said = answer(c, s, topic, has); let right;
   if (topic === 'where') right = said.clue === 'truth' ? `I lied. I was ${c.lie.hid}.` : claimOf(c, s).short;
-  else if (topic === 'saw') right = { empty: `${c.person(c.liar).name} was not there.`, ran: 'Somebody ran past in the dark.', quarrel: `${c.victim.name} was quarrelling with somebody.`, truth: `I lied. I was ${c.lie.hid}.` }[said.clue] ?? 'I saw nobody.';
+  else if (topic === 'saw') right = { empty: `${c.person(c.liar).name} was not there.`, ran: 'Somebody ran past in the dark.', steps: c.blamed && `It was ${c.person(c.blamed).name} who walked past.`, quarrel: `${c.victim.name} was quarrelling with somebody.`, truth: `I lied. I was ${c.lie.hid}.` }[said.clue] ?? 'I saw nobody.';
   else if (topic === 'victim') right = s.motive;
   else if (topic === 'weapon' || topic === 'trace') right = c.could[topic].includes(s.id) ? YES : NO;
   else return null;
@@ -426,7 +453,7 @@ export function leads(c, has, claims) {
   const all = [
     { id: 'body', free: true, where: 'body', text: `Look at the body ${kind.at}.`, why: 'The murderer may have left something behind.', done: has.has('body') },
     { id: 'claims', free: true, count: `${claims}/5`, text: 'Ask all five where they were in the dark.', why: 'Not everybody will tell you the truth.', done: claims >= 5 },
-    { id: 'saw', ask: 'Did anybody notice something in the dark?', where: witness?.id, text: 'Ask people what they saw or heard.', why: `${witness?.name} noticed something.`, done: !witness },
+    { id: 'saw', ask: 'Did anybody notice something in the dark?', where: witness?.id, text: 'Ask people what they saw or heard.', why: `${witness?.name} has something to tell you.`, done: !witness },
     { id: 'fuse', ask: 'Can anybody prove where they were?', where: 'fuse', text: alibi.look, why: alibi.why, done: has.has('fuse') },
     { id: 'bin', ask: 'What was the murder weapon, and where is it now?', where: 'bin', text: kind.bin.look, why: kind.bin.why, done: has.has('bin') },
     { id: 'register', ask: `Who could have taken ${c.weapon.name}?`, where: 'register', text: kind.register.look, why: kind.register.why, done: has.has('register'), after: has.has('bin') },
@@ -446,13 +473,13 @@ export const secretOpen = (has, claims) => has.has('empty') || has.has('secret')
 
 // ---- the ending ----
 
-export function solution(c) {
+export function solution(c, has = new Set()) {
   const k = c.person(c.killer); const n = (id) => c.person(id).name; const v = c.victim; const kind = STORIES[c.story];
   return {
     who: `${k.name}, ${k.role}, murdered ${v.name}.`,
     why: `${k.name} ${c.truth}. ${v.name} had found out.`,
     proofs: [
-      `The lie. ${k.name} said: "${c.lie.claim}" But ${n(c.liar)} was ${c.lie.hid} and saw nobody else there.`,
+      `The lie. ${k.name} said: "${c.lie.claim}" But ${n(c.liar)} was ${c.lie.hid} and saw nobody else there.${has.has('steps') ? ` The steps in the dark were a trick, to make you think of ${n(c.blamed)}.` : ''}`,
       `The weapon. Only ${n(c.could.weapon[0])} and ${n(c.could.weapon[1])} ${kind.register.did}, and ${n(c.could.weapon[1])} was with somebody else in the dark.`,
       `The mark. ${capital(kind.proof(c.trace))} Only ${n(c.could.trace[0])} and ${n(c.could.trace[1])} ${c.trace.fits}, and ${n(c.could.trace[1])} was with somebody else in the dark.`,
     ],

@@ -177,7 +177,11 @@
     </section>
 
     <section id="tour" class="tour" role="dialog" data-t-label="Where the buttons are" hidden></section>
-    <section id="turnPhone" class="turn-phone"><i></i><h2 data-t="Turn your phone sideways">Turn your phone sideways</h2><p data-t="You see much more of the train that way. If nothing happens, turn off the rotation lock.">You see much more of the train that way. If nothing happens, turn off the rotation lock.</p><button id="upright" class="plainly" type="button" data-t="Play upright anyway">Play upright anyway</button></section>
+    <section id="turnPhone" class="turn-phone">
+      <h2 data-t="How do you want to hold your phone?">How do you want to hold your phone?</h2>
+      <div class="holds"><button id="lay" type="button"><i class="flat"></i><b data-t="Sideways">Sideways</b><span data-t="You see more of the train">You see more of the train</span></button><button id="upright" type="button"><i></i><b data-t="Upright">Upright</b><span data-t="You can play with one hand">You can play with one hand</span></button></div>
+      <p id="turnNow" role="status" hidden data-t="Now turn your phone. If nothing happens, turn off the rotation lock.">Now turn your phone. If nothing happens, turn off the rotation lock.</p>
+    </section>
     <section id="veil" class="veil" hidden></section>
     <section id="found" class="found" role="dialog" aria-label="Clue card" hidden></section>
   </main>

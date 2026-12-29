@@ -15,11 +15,13 @@ const store = {
 const sentence = (t) => (t ? t[0].toUpperCase() + t.slice(1) + (/[.!?।॥]$/.test(t) ? '' : '.') : '');
 const isPhone = matchMedia('(pointer: coarse)').matches;
 const sideways = matchMedia('(max-height: 520px) and (orientation: landscape)');
-// Phones play sideways. Android can turn itself; on an iPhone the player turns it (see #turnPhone).
-async function layDown() {
-  if (!isPhone || Math.min(screen.width, screen.height) > 600) return;
-  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await screen.orientation.lock('landscape'); } catch { /* not on this phone */ }
+// A phone plays sideways or upright, as the player likes (see #turnPhone). Android can turn itself; an iPhone has to be turned by hand.
+let hold = null; try { hold = localStorage.getItem('hold'); } catch { /* private browsing */ }
+async function holdPhone() {
+  document.body.classList.toggle('upright', hold === 'upright'); if (!isPhone || Math.min(screen.width, screen.height) > 600) return;
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); if (hold === 'sideways') await screen.orientation.lock('landscape'); } catch { /* not on this phone */ }
 }
+function chooseHold(how) { hold = how; try { localStorage.setItem('hold', how); } catch { /* private browsing */ } $('turnNow').hidden = how === 'upright'; holdPhone(); }
 // How much of the screen, from the right, the open panel hides.
 // Tells the camera which part of the screen a panel hides: the right side, or the bottom when it is as wide as the screen.
 const cover = () => { const box = [$('chat'), $('meet')].find((x) => !x.hidden); if (stage) stage.covered = !box ? null : box.offsetWidth < innerWidth * 0.75 ? { x: 1 - box.offsetLeft / innerWidth } : { y: 1 - box.offsetTop / innerHeight }; };
@@ -465,7 +467,9 @@ function drawChat() {
   const log = (talks.get(s.id) ?? []).slice(-8); const newest = log.at(-1) ?? hellos.get(s.id); const last = log.findLastIndex((l) => l.own); const met = hellos.get(s.id);
   const choosing = !thinking && !translating && log.at(-1)?.quiz?.open && !log.at(-1).text && log.at(-1).quiz.right === undefined; $('chat').classList.toggle('choosing', Boolean(choosing)); // room for the three choices
   $('chatLog').replaceChildren(...(log.length ? log.map((l, i) => bubble(l, i < last)) : met?.id && (met.text || met.native) ? [bubble(met, true)] : []), ...(!thinking && listening(log.at(-1)) ? [listening(log.at(-1))] : []), ...((!translating || !log.length) && !thinking && !choosing && newest?.native && !newest.text && !newest.own ? [translateButton(() => (log.length ? setLive(true) : setLive(true, [newest.id])))] : []), ...(thinking ? [el('div', { className: 'theirs' }, el('p', { className: 'dots' }))] : []));
-  $('chatLog').scrollTop = 1e6; if (!choosing) { const result = $('chatLog').querySelector('.quiz'); if (result) $('chatLog').scrollTop += result.getBoundingClientRect().top - $('chatLog').getBoundingClientRect().top - 6; } // the result of a guess stays in view
+  $('chatLog').scrollTop = 1e6; const answers = $('chatLog').querySelectorAll('.theirs'); const latest = !choosing && !thinking && answers[answers.length - 1]; // a long answer is read from its first word
+  if (latest) $('chatLog').scrollTop += Math.min(0, latest.getBoundingClientRect().top - $('chatLog').getBoundingClientRect().top - 6);
+  if (!choosing) { const result = $('chatLog').querySelector('.quiz'); if (result) $('chatLog').scrollTop += result.getBoundingClientRect().top - $('chatLog').getBoundingClientRect().top - 6; } // the result of a guess stays in view
   const at = $('questions').scrollLeft;
   $('questions').replaceChildren(...s.questions.map((q, i) => { const b = button(q.asked ? 'asked' : '', q.text, () => { hush(true); setThinking(s.id, true); send({ type: 'ask', to: s.id, topic: q.topic }); $('questions').scrollLeft = 0; }, q.asked && 'check'); if (!isPhone && i < 9) b.prepend(el('kbd', { attrs: { 'aria-hidden': 'true' } }, String(i + 1))); b.disabled = thinking; return b; }));
   $('questions').scrollLeft = at;
@@ -641,7 +645,8 @@ function background() {
       row(t('Home'), s.home), row(t('Language'), s.langName === s.speaks ? s.speaks : `${s.langName} · ${s.speaks}`), row(t('Seat'), t('Compartment {number}.', { number: s.bay })),
       row(t('How they knew {name}', { name: v.name }), quote(s.tie)),
       row(t('Their trouble with {name}', { name: v.name }), s.motive ? quote(s.motive) : state.phase === 'hunt' ? button('ask-them', t('Ask {name}', { name: s.name }), () => go(s.id), 'message-circle') : '?'),
-      row(t('Where they were in the dark'), s.claim ? quote(s.claim) : '?'))))))];
+      row(t('Where they were in the dark'), s.claim ? quote(s.claim) : '?'),
+      row(t('Old stories'), s.stories?.length ? s.stories.map((x) => el('p', {}, el('b', {}, x.with), `: ${x.title}`)) : '?'))))))];
 }
 function drawBook() {
   for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
@@ -814,7 +819,7 @@ $('lang').onchange = () => speak($('lang').value).then(showWords); addEventListe
 function showMute() { const text = muted ? t('Turn the train sound on') : t('Turn the train sound off'); $('mute').replaceChildren(icon(muted ? 'volume-x' : 'volume-2'), el('span', {}, text)); $('mute').setAttribute('aria-label', text); } showMute();
 $('mute').onclick = () => { muted = !muted; try { localStorage.setItem('muted', muted ? '1' : '0'); } catch { /* private browsing */ } sound?.mute(muted); showMute(); };
 $('leave').onclick = () => { if (['lobby', 'reveal'].includes(state?.phase) || confirm(t('Leave the train? Your case will be lost.'))) { send({ type: 'leave' }); backToStart(); } };
-$('upright').onclick = () => document.body.classList.add('upright');
+$('upright').onclick = () => chooseHold('upright'); $('lay').onclick = () => chooseHold('sideways'); document.body.classList.toggle('upright', hold === 'upright');
 // The keyboard hides half of a sideways phone: keep the question box right above it.
 const typing = () => { const v = visualViewport; const up = document.activeElement === $('askText') ? Math.max(0, innerHeight - v.height - v.offsetTop) : 0; document.body.classList.toggle('typing', up > 80); $('chat').style.setProperty('--keys', `${up}px`); };
 if (isPhone && window.visualViewport) { visualViewport.addEventListener('resize', typing); visualViewport.addEventListener('scroll', typing); $('askText').addEventListener('blur', () => setTimeout(typing, 100)); }
@@ -831,7 +836,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyN') $('book').hidden ? openBook() : closeBook();
 });
 $('joinForm').onsubmit = (e) => {
-  e.preventDefault(); unlockAudio(); layDown(); joinProblem(''); $('joinButton').disabled = true;
+  e.preventDefault(); unlockAudio(); holdPhone(); joinProblem(''); $('joinButton').disabled = true;
   const me = { name: $('name').value.trim(), lang: $('lang').value, voice: document.querySelector('[name=voice]:checked').value };
   try { localStorage.setItem('me', JSON.stringify(me)); } catch { /* private browsing */ }
   store.clear(); connect({ type: 'join', live: translating, played: played(), ...me });

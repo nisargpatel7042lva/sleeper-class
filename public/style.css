@@ -278,3 +278,33 @@ body.veiled .status { top: calc(10px + env(safe-area-inset-top, 0px)); bottom: a
 @media (max-width: 760px) and (min-height: 521px) { .next-clues .go { max-width: 100%; } }
 @media (max-height: 520px) and (orientation: landscape) { .leadcard { right: calc(var(--side) + 232px); } }
 @media (max-width: 760px), (max-height: 520px) { .book-tabs [role=tab] { min-width: 54px; } }
+
+/* ---- comfort on a phone ---- */
+/* how to hold it: the player chooses */
+.turn-phone h2 { max-width: 14ch; margin-bottom: 22px; } .turn-phone #turnNow { margin: 20px 0 0; font-weight: 600; color: #ffd98a; }
+.holds { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; width: min(340px, 100%); } .holds button { display: grid; grid-template-rows: 92px auto 1fr; justify-items: center; align-items: center; gap: 4px; padding: 14px 10px 16px; border-radius: 10px; background: var(--paper); color: var(--ink); } .holds b { font: 400 22px/1.15 var(--head); } .holds span { font-size: 15.5px; line-height: 1.3; color: var(--soft); align-self: start; }
+.turn-phone .holds i { width: 42px; height: 72px; margin: 0; border: 4px solid var(--green); border-radius: 9px; animation: none; } .turn-phone .holds i.flat { transform: rotate(-90deg); border-color: var(--red); }
+@media (max-width: 760px), (max-height: 520px) { .tools > .tool.paper > span { font-size: 12.5px; max-width: 76px; } }
+/* upright: four questions at once, no scrolling sideways */
+@media (max-width: 760px) and (min-height: 521px) { .questions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-height: 122px; overflow: hidden auto; } .questions button { font-size: 15px; line-height: 1.2; min-height: 52px; padding: 6px 11px; } .chat { max-height: 64vh; } .talking .tools { visibility: hidden; }
+  .chat .pair { display: none; } .chat .switch { min-width: 0; margin-left: auto; min-height: 38px; } .chat .phone-bar { padding-block: 7px; }
+  .chat-head > div { min-width: 0; flex: 1 1 0; } .chat-head p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .chat-head .close { flex: none; } .ask-next { max-width: 48vw; flex: 0 1 auto; } .ask-next span { white-space: normal; line-height: 1.12; text-align: left; overflow-wrap: anywhere; } .ask-next img, .ask-next svg { flex: none; }
+  .leadcard .go { font-size: 15px; line-height: 1.3; padding-block: 7px; height: auto; flex: 0 1 60%; } }
+/* the switch at the top does the same as the button under an answer, so a phone only shows the switch, and lights it up */
+@media (max-width: 760px), (max-height: 520px) { #chatLog .translate { display: none; } #chat:has(#chatLog .translate) .switch { background: #c85f0c; border-radius: 18px; padding: 0 9px 0 12px; } #chat:has(#chatLog .translate) .switch i { background: #7a3a06; } .chat-log > .listen-up { position: sticky; bottom: 0; box-shadow: 0 0 0 5px var(--paper); height: auto; line-height: 1.3; padding-block: 7px; } }
+/* sideways: the name, the translator and the cross share one bar, so that the answer has room */
+@media (max-height: 520px) and (orientation: landscape) {
+  #ride { --panel: clamp(320px, 51vw, 460px); }
+  .chat { display: grid; grid-template: "name live shut" 23px "app live shut" 23px "log log log" minmax(0, 1fr) "ask ask next" auto "form form form" auto / minmax(0, 1fr) auto 58px; } .chat[hidden] { display: none; }
+  .chat::before { content: ''; grid-area: 1 / 1 / 3 / 4; background: #10161c; border-radius: 18px 18px 0 0; }
+  .chat::after { content: ''; grid-area: 4 / 1 / 5 / 4; background: var(--paper); z-index: -1; }
+  .chat .phone-bar, .chat .chat-head, .chat .chat-head > div { display: contents; } .chat .pair, #chatRole { display: none; }
+  .chat #chatName { grid-area: name; align-self: end; padding-left: 15px; font-size: 18px; line-height: 1.1; color: #fff; overflow: hidden; text-overflow: ellipsis; } .chat .app { grid-area: app; display: flex; align-items: center; gap: 6px; padding-left: 15px; color: #cfd8dc; font-size: 13.5px !important; } .chat .app b { font-size: 13.5px !important; font-weight: 600 !important; } .chat .app svg { width: 15px; height: 15px; margin: 0 !important; color: #ffa14a; }
+  .chat .switch { grid-area: live; align-self: center; min-height: 36px; font-size: 14px; } .chat #closeChat { grid-area: shut; justify-self: end; width: 48px; height: 46px; color: #fff; }
+  .chat .chat-log { grid-area: log; } .chat .ask { grid-area: form; }
+  .chat .questions { grid-area: ask; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; max-height: 103px; overflow: hidden auto; padding-right: 0 !important; } .chat .questions button { font-size: 14px; line-height: 1.16; min-height: 44px; padding: 3px 9px; } .chat:has(#askNext[hidden]) .questions { grid-column: 1 / -1; padding-right: 14px !important; }
+  #askNext { grid-area: next; align-self: stretch; flex-direction: column; justify-content: center; gap: 1px; margin: 5px 10px 5px 5px; padding: 2px; border-radius: 6px; font-size: 0; } #askNext[hidden] { display: none; } #askNext img { width: 34px; height: 34px; } #askNext svg { width: 20px; height: 20px; }
+  .chat.choosing { grid-template-rows: 23px 23px minmax(0, 1fr) 0 0; } .chat.choosing .questions, .chat.choosing #askNext { display: none; }
+  .typing .chat { grid-template-rows: 23px 23px minmax(0, 1fr) 0 auto; } .typing #askNext { display: none; }
+}
+@media (max-height: 345px) and (orientation: landscape) { .chat .questions { max-height: 98px; } .chat .questions button { min-height: 42px; } }

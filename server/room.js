@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { PHRASES, likeness } from '../public/phrases.js';
 import { LANGUAGES } from './languages.js';
-import { DETECTIVES, LINES, STATIONS, THINGS, TTE, answer, applyStory, claimOf, clueCards, covered, hello, leads, pick, plot, questionsFor, quiz, secretOpen, solution, storyRequest } from './mystery.js';
+import { DETECTIVES, LINES, STATIONS, THINGS, TTE, answer, applyStory, claimOf, clueCards, covered, hello, leads, pick, plot, questionsFor, quiz, secretOpen, solution, storiesOf, storyRequest } from './mystery.js';
 import { languageOf } from './sarvam.js';
 import { chat, findTopic, greet, perform } from './suspects.js';
 
@@ -223,7 +223,7 @@ export class Room {
       // Who is on the train. The solution is never sent before the end.
       suspects: c.suspects.map((s) => {
         const b = board.get(s.id);
-        return { id: s.id, name: s.name, model: s.model, gender: s.gender, seat: s.seat, bay: s.bay, lang: s.lang, speaks: LANGUAGES[s.lang].native, langName: LANGUAGES[s.lang].name, ...(playing ? { role: tr(s.role), home: tr(s.home), tie: tr(s.tie), motive: this.asked.has(`${s.id}|victim`) ? tr(s.motive) : null, claim: tr(b.claim), alibi: b.alibi, weapon: b.weapon, trace: b.trace, questions: questionsFor(c, s, has, this.asked).map((q) => ({ ...q, text: tr(q.text) })) } : {}) };
+        return { id: s.id, name: s.name, model: s.model, gender: s.gender, seat: s.seat, bay: s.bay, lang: s.lang, speaks: LANGUAGES[s.lang].native, langName: LANGUAGES[s.lang].name, ...(playing ? { role: tr(s.role), home: tr(s.home), tie: tr(s.tie), motive: this.asked.has(`${s.id}|victim`) ? tr(s.motive) : null, stories: storiesOf(c, s, has).map((x) => ({ ...x, title: tr(x.title) })), claim: tr(b.claim), alibi: b.alibi, weapon: b.weapon, trace: b.trace, questions: questionsFor(c, s, has, this.asked).map((q) => ({ ...q, text: tr(q.text) })) } : {}) };
       }),
       tte: TTE,
       victim: { name: c.victim.name, model: c.victim.model, ...(playing ? { who: tr(c.victim.who), nature: tr(c.victim.nature) } : {}) },
@@ -403,7 +403,8 @@ export class Room {
       const about = tapped ? topic : await timed('understand', findTopic(this.sarvam, c, s, this.has, question, recent.slice(-2)));
       const said = answer(c, s, about, this.has);
       let reply;
-      if (said) reply = await timed('answer', perform(this.sarvam, s, said.say, tapped ? question : '', s.lang, player.voice));
+      // An old story is told without the question: the model would repeat it, or answer it a second time.
+      if (said) reply = await timed('answer', perform(this.sarvam, s, said.say, tapped && !/^(know|about)/.test(topic) ? question : '', s.lang, player.voice));
       else {
         reply = await timed('answer', chat(this.sarvam, c, s, question, s.lang, recent.slice(-3), player.voice));
         // Small talk is the only thing the model writes freely, so it is checked before it is spoken.
@@ -691,7 +692,7 @@ export class Room {
     const right = voters.filter((p) => this.votes.get(p.id) === c.killer);
     for (const p of right) { p.score += 100 + Math.round(left * 100); p.solved++; }
     const caught = right.length > 0 && right.length * 2 >= voters.length;
-    this.result = { killer: c.killer, caught, ...solution(c) };
+    this.result = { killer: c.killer, caught, ...solution(c, this.has) };
     this.setPhase('reveal');
     this.showAll();
     this.tte(LINES[caught ? 'caught' : 'escaped'](c));

@@ -7,7 +7,7 @@ import { createApp } from '../server/app.js';
 import { serveFile } from '../server/files.js';
 import { LANGUAGES } from '../server/languages.js';
 import { MEANS, PHRASES, likeness } from '../public/phrases.js';
-import { THINGS, answer, applyStory, clueCards, covered, leads, plot, questionsFor, quiz, solution, topicsFor } from '../server/mystery.js';
+import { THINGS, answer, applyStory, clueCards, covered, leads, plot, questionsFor, quiz, solution, storiesOf, topicsFor } from '../server/mystery.js';
 import { createReviews } from '../server/reviews.js';
 import { createMockSarvam, createSarvam, languageOf } from '../server/sarvam.js';
 import { createSeal } from '../server/seal.js';
@@ -642,4 +642,33 @@ test('the background page learns about a quarrel only after the question', async
   const { crew, investigate, caseOf } = await station(t); const all = await crew('en-IN'); const [a] = all; await investigate(all);
   const s = caseOf(a).suspects[0]; const seen = () => a.state.suspects.find((x) => x.id === s.id).motive; assert.equal(seen(), null);
   await ask(a, s.id, 'victim'); await a.until('the quarrel', () => seen() === s.motive); assert.ok(a.state.suspects.filter((x) => x.id !== s.id).every((x) => x.motive === null));
+});
+
+test('everybody has an old story with somebody, and the stories never point to the murderer', () => {
+  const told = { killer: 0, blamed: 0 };
+  for (let i = 0; i < 600; i++) {
+    const c = plot(); const cards = clueCards(c); const ids = c.suspects.map((s) => s.id);
+    assert.deepEqual([c.ties.map((x) => x.from).sort(), c.ties.map((x) => x.to).sort()], [ids, ids], 'each of the five tells one story and is in another');
+    assert.equal(new Set(c.ties.map((x) => x.tie)).size, 5); assert.ok(c.ties.every((x) => x.from !== x.to));
+    for (const { from, to } of c.ties) {
+      const [a, b] = [c.person(from), c.person(to)]; const card = `tie-${from}`; const none = new Set(); const has = new Set([card]);
+      assert.ok(questionsFor(c, a, none, none).some((q) => q.topic === 'know'));
+      const said = answer(c, a, 'know', none); assert.equal(said.clue, card); assert.ok(said.say.includes(b.name) && cards[card].text.includes(b.name)); assert.ok(!cards[card].proves, 'an old story proves nothing');
+      // The other one only answers what has been told about them.
+      assert.ok(!questionsFor(c, b, none, none).some((q) => q.topic === `about:${from}`)); assert.ok(questionsFor(c, b, has, none).some((q) => q.topic === `about:${from}`));
+      const before = answer(c, b, `about:${from}`, none).say; const after = answer(c, b, `about:${from}`, has).say; assert.notEqual(before, after);
+      for (const text of [said.say, before, after]) assert.ok(!/undefined|null|\[object|\{\w/.test(text), text);
+      assert.deepEqual([storiesOf(c, a, none), storiesOf(c, b, has).map((x) => x.with)], [[], [a.name]]);
+    }
+    // The murderer has something to tell like the others, and sends the detective after somebody with a real alibi.
+    const steps = answer(c, c.person(c.killer), 'saw', now0); assert.equal(steps.clue, 'steps'); assert.ok(c.pair.includes(c.blamed)); assert.ok(!cards.steps.proves && !/murderer/i.test(cards.steps.text + cards.steps.means));
+    assert.ok(solution(c, new Set(['steps'])).proofs[0].includes(c.person(c.blamed).name)); assert.ok(!solution(c).proofs[0].includes('steps in the dark'));
+    const next = c.ties.find((x) => x.from === c.killer).to; told[next === c.liar ? 'killer' : 'blamed']++;
+  }
+  assert.ok(told.killer > 90 && told.killer < 220, 'who has a story with whom is chance: one in four');
+});
+
+test('a ride saved before there were old stories can still be finished', () => {
+  const c = plot(); delete c.ties; delete c.blamed; const s = c.person(c.killer);
+  assert.ok(!('steps' in clueCards(c))); assert.ok(answer(c, s, 'saw', now0).say && answer(c, s, 'know', now0).say); assert.ok(!questionsFor(c, s, now0, now0).some((q) => q.topic === 'know')); assert.deepEqual(storiesOf(c, s, now0), []);
 });

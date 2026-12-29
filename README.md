@@ -19,7 +19,7 @@ Walk through the coach, search it, and question five passengers from five differ
 7. **Accuse somebody.** You get one try. Then the case file shows who did it and how the clues prove it.
 8. **Say hello to your neighbours.** Hear again what each passenger told you, with its meaning. Then try six useful phrases in their language, such as "How are you?" and "How much is this?". Bulbul says them, you repeat them, and Saaras writes down what it heard to check that it recognised your words.
 
-On a phone the game plays sideways, with the person on one side and your translator on the other. Every button is in the player's language.
+On a phone you choose how to hold it: sideways, with the person on one side and your translator on the other, or upright, with one hand. Every button is in the player's language.
 
 **One voice at a time.** Passengers speak the language of their state. Switch on Live translation, and you hear them in your language instead, while their own words stay on the screen. It also translates what was just said. You can speak any of the 11 languages at any time: Saaras recognises it, whatever language you picked for the screen.
 
@@ -48,6 +48,7 @@ People who share a train in India often do not share a language. This is a murde
 The game does not repeat a storyline until you have played the other four. The lies, alibis, letters and secrets change too.
 
 - **The rules pick the facts.** For each ride the server chooses the murderer, an innocent person who also lies, two people who were together, the storyline, the weapon and the trace. Only the murderer fits every clue.
+- **Everybody has a past with somebody.** The five suspects are linked by old stories: unpaid money, a cancelled wedding, a torn letter. Ask one of them who else they know, then hear the other side. These stories raise doubts, but they never prove anything.
 - **Sarvam 105B writes the story around them:** who the victim was, who the suspects are, and why each of them had a reason. A story that breaks the rules is refused, and a ready-made one is used.
 - **Suspects stick to the case file.** Sarvam first works out what your question is about. The case file then gives the exact answer, and Sarvam says it in that person's own way and language, then translates it into yours. For anything else, they say honestly that they do not know. Asked if they are real, they say that they are AI characters.
 
@@ -55,7 +56,7 @@ Tests build 2,000 random cases over all five storylines and check that exactly o
 
 Built for the Sarvam Year-End Hackathon, Open Initiative track.
 
-> **Status: day 4.** Online on Vercel. Full cases were played from boarding to the verdict in English, Hindi and Gujarati, at laptop and phone size, and all five storylines were opened with real Sarvam stories. Voices start 1 to 2 seconds after a question. All 60 phrases were spoken by Bulbul and recognised by Saaras. The first load is about 6 MB. Testers played it on their own phones, and the lag they found is fixed.
+> **Status: day 5.** Online on Vercel. Full cases were played from boarding to the verdict in English, Hindi and Gujarati, at laptop and phone size, and all five storylines were opened with real Sarvam stories. Voices start 1 to 2 seconds after a question. All 60 phrases were spoken by Bulbul and recognised by Saaras. The first load is about 6 MB. Testers played it on their own phones, and the lag they found is fixed.
 
 ## Run it
 

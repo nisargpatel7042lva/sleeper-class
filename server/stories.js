@@ -46,6 +46,21 @@ export const QUARRELS = [
   { said: 'You have until the next station to tell the truth.', card: (n, v) => `Before the lights went out, ${n} heard ${v.name} say: "You have until the next station to tell the truth." Nobody answered.` },
 ];
 
+// Old stories between the suspects: `a` tells it about `b`, and `b` has an answer to it. They make everybody look dangerous,
+// and prove nothing. Who has a story with whom has nothing to do with who did it, so a story never points to the murderer.
+export const TIES = [
+  { title: 'Money that was never paid back', a: (a, b, v) => `${b.name} owes me a lot of money. Last week ${b.he} told me: "When ${v.name} is gone, I can pay you back."`, b: (a, b, v) => `Yes, I owe ${a.name} money, and I said that. I only meant that ${v.name} was going to move to another city.` },
+  { title: 'A wedding that was cancelled', a: (a, b, v) => `My sister and a brother of ${b.name} were going to get married. ${v.name} told both families a lie, and the wedding was cancelled. ${b.name} promised that ${v.name} would be sorry for it.`, b: (a, b, v) => `Yes, I said that ${v.name} would be sorry. I was angry for my brother. But ${a.name} was even angrier than I was.` },
+  { title: 'Two old friends', a: (a, b) => `${b.name} and I are old friends. But tonight ${b.he} told me: "Nobody on this train must know that we are friends." I do not know why.`, b: (a, b, v) => `It is true, we are old friends. ${v.name} did not like it when we talked to each other. That is why I wanted to keep it quiet.` },
+  { title: 'One job, promised twice', a: (a, b, v) => `${v.name} promised the same good job to ${b.name} and to me. When ${b.name} heard that, ${b.he} threw a glass at the wall.`, b: (a) => `Yes, I threw a glass at a wall. ${a.name} only smiled, and said nothing at all. Which of us should you be afraid of?` },
+  { title: 'The torn letter', a: (a, b, v) => `Before we got on the train, I saw ${b.name} tear up a letter from ${v.name}. ${b.His} hands were shaking.`, b: (a, b, v) => `I had asked ${v.name} for help, and the letter said no. Yes, I tore it up. But why was ${a.name} watching me?` },
+  { title: 'Something to say in private', a: (a, b, v) => `At the station, ${b.name} asked me to keep everybody away from ${v.name} for five minutes tonight. I said no.`, b: (a, b, v) => `I wanted to talk to ${v.name} alone and ask for what is mine. Only talk! ${a.name} said no, so I never got the chance.` },
+  { title: 'A secret that was passed on', a: (a, b, v) => `I trusted ${b.name} with a secret, and ${b.he} told it to ${v.name}. Since then I ask myself what else ${b.he} is hiding.`, b: (a, b, v) => `${v.name} made me tell it. I am still ashamed. But since then ${a.name} has had one more reason to hate ${v.name}.` },
+  { title: 'Whose idea was this journey?', a: (a, b, v) => `This journey was the idea of ${b.name}. ${b.He} said to me: "On a train, ${v.name} cannot run away from us."`, b: (a, b, v) => `Yes, I said that. I wanted us all to ask ${v.name} for what is ours. But it was ${a.name} who bought the tickets.` },
+  { title: 'A sudden change of mind', a: (a, b, v) => `${b.name} and I wanted to go to the police about ${v.name}. Yesterday ${b.he} suddenly said: "We do not need the police any more."`, b: (a, b, v) => `${v.name} had asked me for one more day to put everything right, so I waited. ${a.name} was furious with me. Ask ${a.him} about that.` },
+  { title: 'Shouting behind a door', a: (a, b, v) => `Two days ago I heard ${b.name} and ${v.name} shouting behind a closed door. When ${b.he} came out, ${b.he} told me: "You heard nothing."`, b: (a, b, v) => `We were shouting, yes. Everybody shouted at ${v.name} sooner or later. But ${a.name} listens at doors. Ask ${a.him} why.` },
+];
+
 const HEAVY = 'was hit once on the head with something heavy';
 export const STORIES = {
   // 1. In the berth, with something from the pantry shelf.
